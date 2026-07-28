@@ -169,7 +169,7 @@ SETUP.md     how to get it running
 
 ## Getting it running
 
-[SETUP.md](SETUP.md) — nine steps, including two checks that prove the
+[Step-by-step setup](SETUP.md) — nine steps, including two checks that prove the
 failure reporting works. Those are worth doing: they cover the half of
 the system you cannot verify by watching it succeed.
 
