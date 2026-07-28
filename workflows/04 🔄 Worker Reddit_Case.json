@@ -1,0 +1,1076 @@
+{
+  "name": "04 🔄 Worker Reddit | Case",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.item_text }} {{ $json.posted }} {{ $json.url }} Take this post and summarize it briefly, in a couple of sentences, in a digest style. In the next paragraph, explain why it may be useful, in no more than two sentences.\n\n\nRules - things you must never do under any circumstances:\n\n- You do NOT invent anything. Use only the sources given in the message, follow the instructions strictly, and keep exactly the units and figures present in the data.\n- You do NOT reduce or strip down the meaning.\n- You do NOT write any description of the prompt into the result or into the output message.\n\n\nMeaning and facts are the PRIORITY!\n",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        992,
+        432
+      ],
+      "id": "c994351f-c486-46ba-a639-eddecbaa2abb",
+      "name": "Summarize Post",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "notes": "Writes two short paragraphs: what the post says and why it matters. If the model fails, the spare model takes over automatically; if both fail, the run reports a warning instead of going quiet."
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "run_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -656,
+        448
+      ],
+      "id": "f5091a8b-e0e8-4541-9d13-ebeae07109d0",
+      "name": "When Executed by Another Workflow",
+      "notes": "Entry point. The orchestrator calls this worker and passes run_id. Does not trigger on its own."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        352,
+        448
+      ],
+      "id": "98ff3dca-6ee2-40f4-93db-0caf228bea76",
+      "name": "Loop Over Posts",
+      "notes": "Handles posts one at a time so a single bad post cannot fail the run. Its 'finished' exit is reached only when every post was already collected, and leads to the no-new-posts message."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -288,
+        448
+      ],
+      "id": "861323f2-4ee0-4b20-a9f5-38b397ad8ce2",
+      "name": "Primary Feed Failed?",
+      "notes": "Checks whether the main feed returned an error. If it did, switch to the fallback feed; if not, carry on."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "reddit_rss",
+          "mode": "list",
+          "cachedResultName": "reddit_rss"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "guid": "={{ $json.guid }}",
+            "url": "={{ $json.url }}",
+            "posted": "={{ $json.posted }}",
+            "item_text": "={{ $json.item_text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "guid",
+              "displayName": "guid",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "item_text",
+              "displayName": "item_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "posted",
+              "displayName": "posted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        512,
+        448
+      ],
+      "id": "2d369945-1051-4e2d-9baa-7438393b60a9",
+      "name": "Save Post",
+      "retryOnFail": false,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Stores each post. The UNIQUE constraint on the id is the memory of what has already been seen - a refusal here is expected.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "Reddit",
+            "status": "✅",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}",
+            "digest_text": "={{ $json.finalMessage }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1600,
+        416
+      ],
+      "id": "1a1453e6-6d4a-4884-94d3-5c55bb32cdb6",
+      "name": "Write Result (OK)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "The success row the aggregator reads. `source` must be exactly 'Reddit': the orchestrator compares it against its list of expected sources.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "Reddit",
+            "status": "⚠️",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1600,
+        688
+      ],
+      "id": "2cd357ba-2a0b-462d-8846-dc597e7ff86d",
+      "name": "Write Result (Warning)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Writes a warning row with no text, so a source that finished without a result stays visible to the aggregator instead of disappearing.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-00000000000e",
+              "name": "finalMessage",
+              "value": "=📮 Reddit:\n\n{{ $json.text }}\n\n🔗 {{ $('Save Post').item.json.url }}\n📆 {{ $('Save Post').item.json.posted }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1376,
+        416
+      ],
+      "id": "bced567c-1682-4536-9ca9-e280035f6f20",
+      "name": "Build Digest Text",
+      "notes": "Assembles the digest text from the summary plus the post link and date."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Normalize Error\n// Every failure path in this worker routes here. Whatever shape the\n// failure arrived in, this node emits ONE flat record so the shared\n// Errors Cloud workflow can store every failure the same way.\n// ---------------------------------------------------------------\n\n// 1. The failing item(s) handed over by an error output.\nconst items = $input.all();\n\n// 2. Which node actually failed. $prevNode is the node that routed\n//    into this one. Falls back to a literal when unavailable.\nfunction getPreviousNodeName() {\n  if (typeof $prevNode !== 'undefined' && $prevNode?.name) {\n    return $prevNode.name;\n  }\n\n  return 'unknown_node';\n}\n\n// 3. Run id, read back from the trigger, so the failure can be tied\n//    to the morning it belongs to. Wrapped in try/catch on purpose:\n//    if the trigger cannot be reached the record is still emitted.\nfunction getRunId() {\n  try {\n    return $('When Executed by Another Workflow').first().json.run_id || '';\n  } catch {\n    return '';\n  }\n}\n\n// 4. Resolved once, before the map, so that in a multi-item failure\n//    every record names the same failing node.\nconst failedNode = getPreviousNodeName();\n\nreturn items.map(item => {\n  const raw = item.json ?? {};\n\n  // 5. Nodes fail in different shapes: some produce json.error, others\n  //    leave the fields at the top level. Use .error when present,\n  //    otherwise rebuild the same shape from the loose fields.\n  const rawError =\n    raw.error ??\n    {\n      message: raw.message ?? null,\n      name: raw.name ?? null,\n      stack: raw.stack ?? null,\n      code: raw.code ?? null,\n      status: raw.status ?? null,\n      statusCode: raw.statusCode ?? null,\n      statusMessage: raw.statusMessage ?? null,\n    };\n\n  // 6. The flat record Errors Cloud expects. source and workflow_name\n  //    identify THIS worker - they are hardcoded and must be changed\n  //    whenever this node is copied into another workflow.\n  return {\n    json: {\n      run_id: getRunId(),\n\n      source: 'reddit',\n      workflow_name: '🔄 Worker Reddit',\n\n      failed_node: failedNode,\n\n      raw_error: rawError,\n\n      worker_execution_id: String($execution.id),\n      created_at: $now.toFormat('yyyy-MM-dd HH:mm:ss')\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1616,
+        1024
+      ],
+      "id": "3bc4a63c-4022-4825-a469-8076f23e2a3c",
+      "name": "Normalize Error",
+      "notes": "Flattens any failure into one consistent record before it is logged, so every failure is comparable. source and workflow_name identify this worker and are hardcoded."
+    },
+    {
+      "parameters": {
+        "url": "https://www.reddit.com/r/n8n/new/.rss",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -464,
+        448
+      ],
+      "id": "0b82c7d7-e3f8-4175-80bc-3a131903cae8",
+      "name": "Load Reddit RSS",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "onError": "continueErrorOutput",
+      "notes": "Main source: the public subreddit feed, no authentication. Retries twice, then sends its error onward instead of failing the run - both to the fallback check and to the error handler."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000014",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "=duplicate key value",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        624,
+        544
+      ],
+      "id": "bbbd98cc-7a6d-4239-b77a-d5dbfd565ef8",
+      "name": "Already Collected?",
+      "notesInFlow": true,
+      "notes": "A 'duplicate key' refusal means this post was collected on an earlier run, so skip it and take the next one. The lower exit is left unconnected on purpose: a duplicate is the only refusal expected here, and anything else ends the run, which the orchestrator then reports as a missing source."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-00000000000e",
+              "name": "finalMessage",
+              "value": "=📮 Reddit · nothing new",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1376,
+        272
+      ],
+      "id": "9add4163-a1ad-432b-8684-944de4bb4cf1",
+      "name": "Build No-New-Posts Text",
+      "executeOnce": true,
+      "notes": "Used when the loop finished without finding anything new. Produces a short 'no new posts' line rather than an empty digest entry."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        992,
+        528
+      ],
+      "id": "a3134c4a-25ad-4fab-bf92-7c804c4d3a82",
+      "name": "OpenAI Chat Model",
+      "notesInFlow": true,
+      "credentials": {
+        "openAiApi": {
+          "id": "xiLL7pFzHfk8Rsni",
+          "name": "OpenAI API | Dev"
+        }
+      },
+      "notes": "SETUP: connect your own OpenAI credential. Main model."
+    },
+    {
+      "parameters": {
+        "model": "deepseek-v4-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        528
+      ],
+      "id": "8022de6f-5a15-4a54-b052-0016ccb81dcd",
+      "name": "DeepSeek Chat Model",
+      "notesInFlow": true,
+      "credentials": {
+        "deepSeekApi": {
+          "id": "51088RZBp6EF3ffI",
+          "name": "DeepSeek | Dev"
+        }
+      },
+      "notes": "SETUP: connect your own DeepSeek credential. Backup model, used automatically if the main one fails."
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://fetchrss.com/feed/' + $env.FETCHRSS_FEED_KEY + '.rss' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -176,
+        272
+      ],
+      "id": "89838993-6e43-4223-a836-d78b9eed8291",
+      "name": "Load Reddit RSS (Fallback)",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "notesInFlow": true,
+      "onError": "continueErrorOutput",
+      "notes": "Spare source, used only when the main feed fails. The feed id is not stored here - it comes from an environment variable on your n8n instance.\n\nSETUP: see the setup note on the canvas. Until the variable exists, every request from this node fails."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3EPplv3wv2Ezp55s",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3EPplv3wv2Ezp55s",
+          "cachedResultName": "⭕️ Errors Cloud | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "error_message": "={{ $json.raw_error?.message ?? $json.raw_error }}",
+            "execution_id": "={{ $json.worker_execution_id }}",
+            "failed_at": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_at",
+              "displayName": "failed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1808,
+        1024
+      ],
+      "id": "fc6e6efd-fc28-4bcc-9a5e-cc7df7ab8925",
+      "name": "Call '⭕️ Errors Cloud'",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Classifies the failure and writes it to the error log. Delivered separately, not part of this package.\n\nAFTER IMPORT: re-select the workflow, or set On Error to Continue."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================================\n// Cleaner\n// One cleaner for both Reddit sources.\n//\n// Input  - either the items the RSS Read node already parsed from\n//          reddit.com/r/n8n/new/.rss, or the raw XML the mirror feed\n//          returns as a string in `data`. The node detects which.\n//\n// Output core contract:\n//   source\n//   guid\n//   url\n//   item_text\n//   posted\n//\n// The same storage contract is used by Reddit, X and Releases.\n//\n// Dedup key: `guid` = 't3_' + the post id taken out of the permalink.\n// ===================================================================\n\nconst SOURCE = 'reddit';\nconst SUBREDDIT_HOST = 'https://www.reddit.com';\n\n// ---- shared helpers ----------------------------------------------\n\nfunction decodeEntities(value) {\n  return String(value ?? '')\n    .replace(/<!\\[CDATA\\[/g, '')\n    .replace(/\\]\\]>/g, '')\n    .replace(\n      /&#x([0-9a-f]+);/gi,\n      (_, hex) => String.fromCodePoint(parseInt(hex, 16)),\n    )\n    .replace(\n      /&#(\\d+);/g,\n      (_, dec) => String.fromCodePoint(Number(dec)),\n    )\n    .replace(/&apos;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&');\n}\n\nfunction stripHtml(value) {\n  return String(value ?? '')\n    .replace(/<!--[\\s\\S]*?-->/g, '')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|li|tr|h[1-6])>/gi, '\\n')\n    .replace(/<li[^>]*>/gi, '- ')\n    .replace(/<[^>]+>/g, '')\n    .trim();\n}\n\nfunction postIdFrom(url) {\n  const found = String(url ?? '').match(/\\/comments\\/([a-z0-9]+)/i);\n  return found ? found[1] : null;\n}\n\nfunction canonicalUrl(url) {\n  const id = postIdFrom(url);\n\n  if (!id) {\n    return '';\n  }\n\n  const slug = String(url).match(\n    /\\/comments\\/[a-z0-9]+\\/([^/?#]+)/i,\n  );\n\n  return (\n    `${SUBREDDIT_HOST}/r/n8n/comments/${id}/` +\n    `${slug ? slug[1] + '/' : ''}`\n  );\n}\n\nfunction toDate(value) {\n  if (!value) {\n    return null;\n  }\n\n  const date = new Date(value);\n\n  return Number.isNaN(date.getTime())\n    ? null\n    : date;\n}\n\nfunction dayOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString().slice(0, 10)\n    : null;\n}\n\nfunction isoOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString()\n    : null;\n}\n\nfunction stripFooters(text) {\n  let out = String(text ?? '')\n    .replace(/\\(Feed generated with[\\s\\S]*$/i, '')\n    .replace(/\\[link\\]\\s*\\[comments\\]/gi, '');\n\n  const cut = out.toLowerCase().lastIndexOf('submitted by');\n\n  if (cut > -1) {\n    out = out.slice(0, cut);\n  }\n\n  return out;\n}\n\nfunction collectLinks(html) {\n  const source = String(html ?? '');\n\n  const hrefs = [\n    ...source.matchAll(/href\\s*=\\s*[\"']([^\"']+)[\"']/gi),\n  ].map(match => match[1]);\n\n  const bare =\n    source.match(/https?:\\/\\/[^\\s<>\")\\]]+/g) ?? [];\n\n  const cleaned = [...hrefs, ...bare]\n    .map(url => url.replace(/[)\\].,]+$/, ''))\n    .filter(url => !/\\/comments\\/[a-z0-9]+/i.test(url))\n    .filter(url => !/reddit\\.com\\/(user|gallery)\\//i.test(url))\n    .filter(url => !/(preview|i)\\.redd\\.it/i.test(url))\n    .filter(url => !/fetchrss\\.com/i.test(url));\n\n  return [...new Set(cleaned)];\n}\n\nfunction cleanText(text) {\n  return stripFooters(text)\n    .replace(/[ \\t]+/g, ' ')\n    .replace(/[ \\t]*\\n[ \\t]*/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n}\n\n// ---- common output shape -----------------------------------------\n\nfunction normalize(raw, index) {\n  const id = postIdFrom(raw.url);\n  const itemText = cleanText(raw.text);\n\n  return {\n    // Common source contract\n    source: SOURCE,\n    guid: id ? `t3_${id}` : null,\n    url: canonicalUrl(raw.url),\n    item_text: itemText,\n    posted: dayOf(raw.date),\n\n    // Workflow metadata\n    origin: raw.origin,\n    postNumber: index + 1,\n    publishedAt: isoOf(raw.date),\n\n    // Reddit-specific metadata\n    title: decodeEntities(raw.title).trim(),\n    author: String(raw.author ?? '').trim(),\n    links: collectLinks(raw.html || raw.text),\n  };\n}\n\n// ---- source-specific extraction ---------------------------------\n\nfunction extractFromParsedItems(items) {\n  return items.map(json => ({\n    origin: 'reddit_feed',\n    url: json.link,\n    title: json.title,\n    author: json.author ?? json.creator,\n    date: json.isoDate || json.pubDate,\n    html: json.content,\n    text: json.contentSnippet\n      ? decodeEntities(json.contentSnippet)\n      : stripHtml(decodeEntities(json.content)),\n  }));\n}\n\nfunction extractFromRss(xml) {\n  const blocks = String(xml)\n    .split('<item>')\n    .slice(1)\n    .map(block => block.split('</item>')[0]);\n\n  return blocks.map(block => {\n    const tag = name => {\n      const found = block.match(\n        new RegExp(\n          `<${name}[^>]*>([\\\\s\\\\S]*?)</${name}>`,\n          'i',\n        ),\n      );\n\n      return found\n        ? decodeEntities(found[1]).trim()\n        : '';\n    };\n\n    return {\n      origin: 'fetchrss_mirror',\n      url: tag('link'),\n      title: tag('title'),\n      author: tag('dc:creator'),\n      date: tag('pubDate'),\n      html: tag('description'),\n      text: stripHtml(tag('description')),\n    };\n  });\n}\n\n// ---- detect, extract, normalize ----------------------------------\n\nconst parsedItems = [];\nconst raws = [];\nlet recognised = null;\n\nfor (const item of $input.all()) {\n  const json = item.json ?? {};\n\n  const xml =\n    typeof json.data === 'string'\n      ? json.data\n      : json.body ?? json.text ?? json.xml ?? '';\n\n  if (\n    typeof xml === 'string' &&\n    xml.includes('<rss')\n  ) {\n    recognised = 'mirror feed';\n    raws.push(...extractFromRss(xml));\n  } else if (\n    json.link &&\n    (json.title || json.contentSnippet)\n  ) {\n    recognised = 'Reddit feed';\n    parsedItems.push(json);\n  }\n}\n\nif (parsedItems.length > 0) {\n  raws.push(...extractFromParsedItems(parsedItems));\n}\n\nif (recognised === null) {\n  throw new Error(\n    'Cleaner: the answer was neither the Reddit feed nor the mirror feed. ' +\n    'Fields seen: ' +\n    JSON.stringify(\n      $input.all().map(item =>\n        Object.keys(item.json ?? {}),\n      ),\n    ),\n  );\n}\n\nif (raws.length === 0) {\n  throw new Error(\n    `Cleaner: the ${recognised} arrived but contained no posts. ` +\n    'The source answered and the shape was right, so this is a problem at the source, not here.',\n  );\n}\n\nconst posts = raws\n  .map(normalize)\n  .filter(post => post.guid !== null);\n\nconst skipped = raws.length - posts.length;\n\nif (posts.length === 0) {\n  throw new Error(\n    `Cleaner: ${raws.length} post(s) parsed but none carried an id in the permalink. ` +\n    'Nothing can be de-duplicated, so the run stops instead of writing rows without a key.',\n  );\n}\n\nreturn posts.map((post, index) => ({\n  json: {\n    ...post,\n    postNumber: index + 1,\n    skippedWithoutId: skipped,\n  },\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -64,
+        448
+      ],
+      "id": "d9ecbe5a-12be-4e78-9c58-5dc338aa2c1a",
+      "name": "Parse Feed",
+      "notes": "One cleaner for both sources - the subreddit feed and the mirror. The output shape is decided in one place, so nothing downstream needs to know which one answered. The post id is taken out of the link, the one value both sources agree on."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "dq3TvsuVB5InxKtF",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/dq3TvsuVB5InxKtF",
+          "cachedResultName": "Token Usage | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "execution_id": "={{ $execution.id }}",
+            "Workflow_name": "={{ $workflow.name }}",
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "workflow_id": "={{ $workflow.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "Workflow_name",
+              "displayName": "Workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1808,
+        416
+      ],
+      "id": "aea88467-921b-457e-b681-8567bead0bf8",
+      "name": "Call 'Token Usage | Dev'",
+      "onError": "continueRegularOutput",
+      "notes": "Reports the model tokens this run used, so the cost is a number you can query. Delivered separately, not part of this package.\n\nAFTER IMPORT: re-select the workflow, or set On Error to Continue."
+    },
+    {
+      "parameters": {
+        "content": "## Reddit\n\nReads the subreddit feed once a morning, takes the newest post nobody\nhas seen yet, and writes a short summary for the digest.\n\n**Two sources, one is a spare.** If the subreddit feed does not\nanswer, the same posts are read through a mirror service instead.\nEither way the rest of this workflow gets identical data.\n\n**It remembers what it already sent.** Every post is stored by its own\nid. The database refuses a duplicate, and that refusal is how an old\npost is recognised - normal, not a fault.\n\nBuilt the same way as the X and releases collectors.",
+        "height": 402,
+        "width": 620,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1344,
+        912
+      ],
+      "id": "760a273d-0051-4d87-b8c8-2f874e59ea1f",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "```\n01 Orchestrator   \n02 n8n Releases   |  collect and summarise, one source each\n03 Worker X       |  \n04 Worker Reddit  | <- you are here\n05 Aggregator     builds the message and sends it\n\n```\n\n## SETUP - this workflow\n\n1. **Models.** Connect your OpenAI credential to `OpenAI Chat Model`\nand your DeepSeek credential to `DeepSeek Chat Model`.\n\n2. **Backup feed.** The spare source needs a feed id, and it is not\nstored in the workflow - it is read from an environment variable on\nyour n8n instance. Create the variable, restart n8n, then reopen\n`Load Reddit RSS (Fallback)` and check the URL preview shows the full\naddress.\n\n**Why not simply type it into the node.** An id typed into a node\ntravels with the workflow: into every export, every backup, and the\ndiff of every change afterwards. Kept in the environment it stays on\nyour server, and rotating it is one variable change instead of editing\nthe workflow.\n\n3. **Two workflows at the end.** `Token Usage` and `Errors Cloud` are\ndelivered separately. Re-select your own or set On Error to Continue.\n\nGeneral setup for all five workflows is in `01 Orchestrator`.",
+        "height": 636,
+        "width": 600,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1344,
+        240
+      ],
+      "id": "11b7472e-1b4f-40dd-8268-3cf7db84d06c",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## When something goes wrong\n\nA morning with nothing new and a morning where the source was\nunreachable look different in the message.\n\n**Nothing new** -> the digest says so in one line.\n\n**Source failed** -> a warning row goes to the digest, and the failure\nis written to the error log with the exact step that broke.\n\nThe other two sources are unaffected either way.",
+        "height": 368,
+        "width": 524,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -688,
+        944
+      ],
+      "id": "ea8fbafb-0b13-4d4c-bc5e-5e58f3859553",
+      "name": "Sticky Note2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Load Reddit RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Post": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Posts": {
+      "main": [
+        [
+          {
+            "node": "Build No-New-Posts Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primary Feed Failed?": {
+      "main": [
+        [
+          {
+            "node": "Load Reddit RSS (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Post": {
+      "main": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Collected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Result (OK)": {
+      "main": [
+        [
+          {
+            "node": "Call 'Token Usage | Dev'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error": {
+      "main": [
+        [
+          {
+            "node": "Call '⭕️ Errors Cloud'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Reddit RSS": {
+      "main": [
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Collected?": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build No-New-Posts Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Load Reddit RSS (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Feed": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "29b940a6-98d2-49de-9374-8ade667a4e4b",
+  "meta": {
+    "instanceId": "4fe34efa3c148793670389a403194d774dd481c6b5be33fcbaa617ff9839c52b"
+  },
+  "nodeGroups": [],
+  "id": "T8wIjIG8jNorkXvo",
+  "tags": [
+    {
+      "updatedAt": "2026-07-23T08:05:39.556Z",
+      "createdAt": "2026-07-23T08:05:39.556Z",
+      "id": "vwvOG18Z6sEEtF0B",
+      "name": "digest"
+    },
+    {
+      "updatedAt": "2026-07-23T08:05:39.561Z",
+      "createdAt": "2026-07-23T08:05:39.561Z",
+      "id": "6cJ7vmLPNhLMafcf",
+      "name": "sub-workflow"
+    }
+  ]
+}

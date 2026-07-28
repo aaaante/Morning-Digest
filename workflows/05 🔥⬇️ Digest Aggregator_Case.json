@@ -1,0 +1,363 @@
+{
+  "name": "05 🔥⬇️ Digest Aggregator | Case",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "run_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        16,
+        256
+      ],
+      "id": "404c4394-61fc-44be-95a4-85c1f28aa9df",
+      "name": "When Executed by Another Workflow",
+      "notes": "Entry point. The orchestrator calls this workflow and passes run_id. Does not trigger on its own."
+    },
+    {
+      "parameters": {
+        "chatId": "1234567890",
+        "text": "={{ $json.result }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        256
+      ],
+      "id": "4c7eb8ab-7fb0-49ea-ae16-8bd6cb4570f3",
+      "name": "Send Final Message",
+      "webhookId": "00000000-0000-4000-8000-000000000003",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "S7gmkNSBXnCH76vJ",
+          "name": "Telegram | Dev"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Sends the digest to Telegram in HTML mode with the attribution footer off. Retries 3 times, then routes the failure to the lower path rather than ending the run silently. SETUP: set chatId and connect your Telegram credential."
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "returnAll": true,
+        "where": {
+          "values": [
+            {
+              "column": "run_id",
+              "value": "={{ $('When Executed by Another Workflow').item.json.run_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        256
+      ],
+      "id": "289c21c1-248b-48df-8733-17bb7b1da1fe",
+      "name": "Load Run Results",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "notes": "Reads every row written for this morning. Stops the run if the read fails: with no data, continuing would report every source as missing.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Final Message\n// Reads the completed rows for one run_id from digest_results\n// and formats them into the final Telegram digest.\n//\n// This node does not validate workers or make routing decisions.\n// All source-state decisions have already been made upstream.\n// ---------------------------------------------------------------\n\nconst rows = $input\n  .all()\n  .map(item => item.json)\n  .filter(row => row && typeof row === 'object');\n\n// ---- Basic helpers ---------------------------------------------\n\nfunction clean(value) {\n  if (value === undefined || value === null) return '';\n  return String(value).trim();\n}\n\nfunction escapeHtml(value) {\n  return clean(value)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;');\n}\n\nfunction normalizeSource(value) {\n  return clean(value).toLowerCase();\n}\n\nfunction getTimestamp(value) {\n  const timestamp = Date.parse(clean(value));\n  return Number.isFinite(timestamp) ? timestamp : 0;\n}\n\n// ---- Date ------------------------------------------------------\n\nfunction getCurrentDateTime() {\n  const timeZone = 'America/Winnipeg';\n\n  const parts = new Intl.DateTimeFormat('en-CA', {\n    timeZone,\n    year: 'numeric',\n    month: '2-digit',\n    day: '2-digit',\n    hour: '2-digit',\n    minute: '2-digit',\n    second: '2-digit',\n    hourCycle: 'h23',\n  }).formatToParts(new Date());\n\n  const dateParts = {};\n\n  for (const part of parts) {\n    if (part.type !== 'literal') {\n      dateParts[part.type] = part.value;\n    }\n  }\n\n  return (\n    `${dateParts.year}-${dateParts.month}-${dateParts.day} ` +\n    `${dateParts.hour}:${dateParts.minute}:${dateParts.second}`\n  );\n}\n\n// ---- Status and content ----------------------------------------\n\nfunction isWarningStatus(value) {\n  const status = clean(value)\n    .replace(/\\uFE0F/g, '')\n    .toLowerCase();\n\n  return (\n    status.includes('⚠') ||\n    status.includes('warning') ||\n    status.includes('warn') ||\n    status.includes('error') ||\n    status.includes('failed') ||\n    status.includes('fail')\n  );\n}\n\n// The orchestrator's placeholder, written for a source that never\n// reported. Ranked below every real row, so a result that arrived after\n// the orchestrator gave up still wins.\nfunction isPlaceholderStatus(value) {\n  const status = clean(value)\n    .replace(/\\uFE0F/g, '')\n    .toLowerCase();\n\n  return (\n    status.includes('⏳') ||\n    status.includes('pending') ||\n    status.includes('waiting')\n  );\n}\n\n// The digest text lives in one column, digest_text. It used to live in a\n// column per source, which meant every row carried two NULLs and this\n// function had to try each name in turn. Which source a row belongs to\n// is already in `source`. The validator reads the same field the same\n// way, so the two cannot disagree about where the text is.\nfunction getText(row) {\n  if (!row) return '';\n\n  return clean(row.digest_text);\n}\n\n// ---- Row selection ---------------------------------------------\n\nfunction pickLatestRow(sourceName) {\n  const normalizedName = normalizeSource(sourceName);\n\n  const sourceRows = rows.filter(row => {\n    return normalizeSource(row.source) === normalizedName;\n  });\n\n  if (!sourceRows.length) {\n    return null;\n  }\n\n  // Warning takes priority over successful rows.\n  // If several warning rows exist, use the newest one.\n  const warningRows = sourceRows.filter(row => {\n    return isWarningStatus(row.status);\n  });\n\n  const realRows = sourceRows.filter(row => !isPlaceholderStatus(row.status));\n\n  const candidates =\n    warningRows.length > 0 ? warningRows :\n    realRows.length > 0 ? realRows :\n    sourceRows;\n\n  return candidates\n    .slice()\n    .sort((a, b) => {\n      return getTimestamp(b.created_at) - getTimestamp(a.created_at);\n    })[0];\n}\n\n// ---- Run context ------------------------------------------------\n\nconst runId = clean(\n  rows.find(row => clean(row.run_id))?.run_id\n);\n\nconst createdAt = getCurrentDateTime();\n\n// ---- Header -----------------------------------------------------\n\nconst headerParts = [];\n\nheaderParts.push(\n  `📆 <code>${escapeHtml(createdAt)}</code>`\n);\n\nif (runId) {\n  headerParts.push(\n    `🎰 <code>${escapeHtml(runId)}</code>`\n  );\n}\n\n// ---- Source rows ------------------------------------------------\n\n// The three sources, in the order they appear in the digest.\nconst SOURCES = [\n  { key: 'reddit',   label: '\\u{1F4EE} Reddit',        worker: 'Reddit'   },\n  { key: 'x',        label: '\\u2716\\uFE0F X',            worker: 'X'        },\n  { key: 'releases', label: '\\u{1F680} n8n releases', worker: 'Releases' },\n];\n\n// ---- Substance check --------------------------------------------\n\n// A worker builds its block from a template: a label, the model's text,\n// a link, a date. If the model returns nothing, the template is still\n// assembled and the result is a non-empty string made entirely of\n// furniture. This strips the furniture and asks whether anything is\n// left. It does not need to know any worker's template - it only knows\n// what a label, a link and a date look like.\nfunction hasSubstance(text) {\n  const stripped = clean(text)\n    .split('\\n')\n    // A line that is only a link, only a date, or only a short label.\n    .filter(line => {\n      const bare = line.replace(/[^\\p{L}\\p{N}\\s:.\\/-]/gu, '').trim();\n      if (!bare) return false;\n      if (/^https?:\\/\\/\\S*$/.test(bare)) return false;\n      if (/^[\\d]{1,4}[-.\\/ ][\\w.]{1,9}[-.\\/ ][\\d]{1,4}$/.test(bare)) return false;\n      if (/^[\\p{L} ]{1,20}:$/u.test(bare)) return false;\n      return true;\n    })\n    .join(' ')\n    // Whatever survived: keep letters and digits only.\n    .replace(/https?:\\/\\/\\S+/g, '')\n    .replace(/[^\\p{L}\\p{N}]/gu, '');\n\n  return stripped.length > 0;\n}\n\n// A literal 'undefined', 'null' or 'NaN' sitting where a value belongs\n// means an expression upstream resolved to nothing. Reported as a flag\n// only, never used to withhold a block: those words can legitimately\n// appear in a summary about code, and losing real content would be the\n// worse mistake.\nfunction looksBroken(text) {\n  return /(^|[\\s>:(])(undefined|null|NaN)([\\s<)°%,.]|$)/.test(clean(text));\n}\n\n// A block that explains itself, used for every state except a plain\n// success. Same shape in all cases so the digest reads consistently.\nfunction problemBlock(label, worker, headline, advice) {\n  return [\n    `${label}:`,\n    '',\n    headline,\n    '',\n    `Check: ${worker} ${advice}`,\n  ].join('\\n');\n}\n\n// A row is the evidence. If a source has a real row now, that wins\n// over the orchestrator's placeholder - otherwise a result that merely\n// arrived late would be reported as one that never arrived at all.\n// took before this workflow started reading. If a row exists now it\n// wins - otherwise a result that merely arrived late gets reported as\n// one that never arrived at all.\nfunction renderSource({ key, label, worker }) {\n  const row = pickLatestRow(key);\n\n  // Three different things used to read the same way here, and only one\n  // of them is a fault in the source.\n  //\n  //  a) Nothing at all. After the orchestrator started writing a\n  //     placeholder for every source it gave up on, this state should be\n  //     impossible - so it means the digest's own bookkeeping did not\n  //     run, not that the source failed. Says so, because sending the\n  //     reader to the worker's log would waste their time.\n  if (!row) {\n    return problemBlock(\n      label,\n      worker,\n      '\\u2753 No record of this source for this run',\n      'run itself - the orchestrator did not register this source at all'\n    );\n  }\n\n  //  b) The orchestrator's placeholder. The source had not reported by\n  //     the time the digest was built. That is a delay, not a failure:\n  //     the worker may be slow, may have crashed, or may report a minute\n  //     from now. Saying \"no result received\" claimed more than is known.\n  if (isPlaceholderStatus(row.status)) {\n    const waitedUntil = clean(row.created_at);\n\n    return problemBlock(\n      label,\n      worker,\n      waitedUntil\n        ? `\\u23F3 Nothing in yet - the digest stopped waiting at ${escapeHtml(waitedUntil)}`\n        : '\\u23F3 Nothing in yet - the digest stopped waiting for this source',\n      'worker execution - it is either slower than the waiting window or it stopped'\n    );\n  }\n\n  if (isWarningStatus(row.status)) {\n    return problemBlock(\n      label,\n      worker,\n      '\\u26A0\\uFE0F The source reported a problem and produced no text',\n      'worker execution for the step that failed'\n    );\n  }\n\n  const text = getText(row);\n\n  // A success row with nothing in it at all.\n  if (!text) {\n    return problemBlock(\n      label,\n      worker,\n      '\\u26A0\\uFE0F Reported success but sent no text',\n      'worker execution for the step that builds the text'\n    );\n  }\n\n  // A success row whose text is only the template around a missing\n  // result: a label, a link and a date with nothing between them.\n  // Sending it would mark an empty answer as a good one.\n  if (!hasSubstance(text)) {\n    return problemBlock(\n      label,\n      worker,\n      '\\u26A0\\uFE0F Reported success, but the result is empty',\n      'worker execution for the step that produces the text'\n    );\n  }\n\n  return text;\n}\n\n// Built once from the same list the digest is rendered from, so a new\n// source never has to be added in two places.\nconst rowsBySource = Object.fromEntries(\n  SOURCES.map(source => [source.key, pickLatestRow(source.key)])\n);\n\nconst blocks = SOURCES.map(renderSource);\n\n// ---- Final message ---------------------------------------------\n\nconst finalMessage = [\n  headerParts.join('\\n'),\n  ...blocks,\n]\n  .filter(part => clean(part))\n  .join('\\n\\n');\n\nreturn [\n  {\n    json: {\n      result: finalMessage,\n      run_id: runId,\n      created_at: createdAt,\n\n      // Sources that ended the run without a real result. Split on\n      // purpose: a placeholder is a source that ran out of time, no row\n      // at all is the digest failing to keep its own books, and the two\n      // want different attention.\n      late_sources: SOURCES\n        .filter(source => {\n          const row = rowsBySource[source.key];\n          return row && isPlaceholderStatus(row.status);\n        })\n        .map(source => source.key),\n\n      unregistered_sources: SOURCES\n        .filter(source => !rowsBySource[source.key])\n        .map(source => source.key),\n\n      not_reported_sources: SOURCES\n        .filter(source => {\n          const row = rowsBySource[source.key];\n          return !row || isPlaceholderStatus(row.status);\n        })\n        .map(source => source.key),\n\n      // Reported success, but the text turned out to be template only.\n      empty_content_sources: SOURCES\n        .filter(source => {\n          const row = rowsBySource[source.key];\n          if (!row || isWarningStatus(row.status) || isPlaceholderStatus(row.status)) return false;\n          return !hasSubstance(getText(row));\n        })\n        .map(source => source.key),\n\n      // Text that still contains a literal undefined / null / NaN. The\n      // block is sent as-is; this only makes the problem visible.\n      suspect_value_sources: SOURCES\n        .filter(source => {\n          const row = rowsBySource[source.key];\n          return row && looksBroken(getText(row));\n        })\n        .map(source => source.key),\n\n      // A source the orchestrator gave up on that reported anyway.\n      late_arrivals: SOURCES\n        .filter(source => {\n          const key = source.key;\n          const all = rows.filter(row => normalizeSource(row.source) === key);\n          const chosen = rowsBySource[key];\n          return all.some(row => isPlaceholderStatus(row.status))\n            && chosen && !isPlaceholderStatus(chosen.status);\n        })\n        .map(source => source.key),\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        256
+      ],
+      "id": "439ee7aa-f20e-4a9c-952e-f01f6891fe0e",
+      "name": "Build Digest Message",
+      "notesInFlow": true,
+      "notes": "Chooses one row per source - a problem outranks a newer success - and assembles the message. A source that never reported gets a line saying so, not silence.\n\nReads the table by the same rules as the Validator in the orchestrator. The two must stay in step.\n\nSETUP: the time zone of the header is set inside this node."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Normalize Error\n// The delivery step routes its failures here. Whatever shape the\n// failure arrived in, this node emits ONE flat record so the shared\n// error-logging workflow can store every failure the same way.\n// ---------------------------------------------------------------\n\n// 1. The failing item(s) handed over by the error output.\nconst items = $input.all();\n\n// 2. Which node actually failed. $prevNode is the node that routed\n//    into this one. Falls back to a literal when unavailable.\nfunction getPreviousNodeName() {\n  if (typeof $prevNode !== 'undefined' && $prevNode?.name) {\n    return $prevNode.name;\n  }\n\n  return 'unknown_node';\n}\n\n// 3. Run id, read back from the trigger.\n//    Wrapped in try/catch on purpose: if the trigger cannot be reached\n//    the error record is still emitted, just without the run id.\nfunction getRunId() {\n  try {\n    return $('When Executed by Another Workflow').first().json.run_id || '';\n  } catch {\n    return '';\n  }\n}\n\n// 4. Resolved once, before the map, so that in a multi-item failure\n//    every record names the same failing node.\nconst failedNode = getPreviousNodeName();\n\nreturn items.map(item => {\n  const raw = item.json ?? {};\n\n  // 5. Nodes fail in different shapes: some produce json.error, others\n  //    leave the fields at the top level. Use .error when present,\n  //    otherwise rebuild the same shape from the loose fields.\n  const rawError =\n    raw.error ??\n    {\n      message: raw.message ?? null,\n      name: raw.name ?? null,\n      stack: raw.stack ?? null,\n      code: raw.code ?? null,\n      status: raw.status ?? null,\n      statusCode: raw.statusCode ?? null,\n      statusMessage: raw.statusMessage ?? null,\n    };\n\n  // 6. The flat record the error workflow expects. source and\n  //    workflow_name identify THIS workflow - they are hardcoded and\n  //    must be changed whenever this node is copied elsewhere.\n  return {\n    json: {\n      run_id: getRunId(),\n\n      source: 'aggregator',\n      workflow_name: '🔥⬇️ Digest Aggregator',\n\n      failed_node: failedNode,\n\n      raw_error: rawError,\n\n      worker_execution_id: String($execution.id),\n      created_at: $now.toFormat('yyyy-MM-dd HH:mm:ss')\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        448
+      ],
+      "id": "dc861ab4-e427-4932-8e96-d2b2927de640",
+      "name": "Normalize Error",
+      "notesInFlow": false,
+      "notes": "Every failure of the delivery step lands here. Flattens whatever the failing node produced into one consistent record, so the shared error-logging workflow can store every failure the same way."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3EPplv3wv2Ezp55s",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3EPplv3wv2Ezp55s",
+          "cachedResultName": "⭕️ Errors Cloud"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "error_message": "={{ $json.raw_error.message }}",
+            "execution_id": "={{ $json.worker_execution_id }}",
+            "failed_at": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_at",
+              "displayName": "failed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        896,
+        448
+      ],
+      "id": "59b7cf02-0a3c-41db-861c-7f9a38ed10b5",
+      "name": "Call '⭕️ Errors Cloud'",
+      "notesInFlow": true,
+      "notes": "Hands the flattened failure to the shared Errors Cloud workflow, which classifies it and writes a row to error_log. SETUP: re-select the real workflow from the dropdown."
+    },
+    {
+      "parameters": {
+        "content": "## Building and sending the digest\n\nThe orchestrator calls this once the three collectors have answered -\nor once it has stopped waiting for them.\n\nIt reads every row written for that morning, assembles one message and\nsends it. Nothing here collects anything; changing how the message\nlooks never touches how the sources are read.\n\n**Every source gets a line, including the ones that failed.** A source\nthat produced nothing is named in the message together with what to\ncheck. The digest never quietly gets shorter.\n\n**A problem outranks a success.** If a source reported both, the\nproblem is what you see - a fault that happened is not cancelled by a\nlater success.",
+        "height": 440,
+        "width": 624,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        464
+      ],
+      "id": "31a1b980-3d0a-4bc7-8d6e-e2f30bbeb41e",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "\n\n## When sending fails\n\nIf Telegram does not accept the message, the run does not end quietly.\nThe failure goes to the error log with the reason, and the alert names\nthis workflow.\n\nThe digest itself is already in the database either way - nothing\ncollected that morning is lost.",
+        "height": 300,
+        "width": 584,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        608
+      ],
+      "id": "9ca860ec-3b60-4924-9a8e-140d1461154d",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "```\n01 Orchestrator   \n02 n8n Releases   |  collect and summarise, one source each\n03 Worker X       |  \n04 Worker Reddit  | \n05 Aggregator     <- you are here · builds the message and sends it\n\n```\n\n## SETUP - this workflow\n\n1. **Telegram.** Connect your credential and set the chat that should\nreceive the digest, on `Send Final Message`.\n\n2. **Time zone.** The timestamp at the top of the message is set\ninside `Build Digest Message`. Change it there if the client is not in\nthe same zone.\n\n3. **Errors Cloud** is delivered separately. Re-select your own or set\nOn Error to Continue.\n\nGeneral setup for all five workflows is in `01 Orchestrator`.",
+        "height": 480,
+        "width": 660,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        -48
+      ],
+      "id": "fe5b0d7f-bdfc-405b-9c1c-872f2f14b898",
+      "name": "Sticky Note2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Load Run Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Run Results": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest Message": {
+      "main": [
+        [
+          {
+            "node": "Send Final Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Final Message": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error": {
+      "main": [
+        [
+          {
+            "node": "Call '⭕️ Errors Cloud'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "ef1dee5a-41c9-43bb-bb9a-676c9c8ec8e1",
+  "meta": {
+    "instanceId": "4fe34efa3c148793670389a403194d774dd481c6b5be33fcbaa617ff9839c52b"
+  },
+  "nodeGroups": [],
+  "id": "IQdyMNW1kmpMWwz8",
+  "tags": [
+    {
+      "updatedAt": "2026-07-23T08:05:39.556Z",
+      "createdAt": "2026-07-23T08:05:39.556Z",
+      "id": "vwvOG18Z6sEEtF0B",
+      "name": "digest"
+    },
+    {
+      "updatedAt": "2026-07-23T08:05:39.561Z",
+      "createdAt": "2026-07-23T08:05:39.561Z",
+      "id": "6cJ7vmLPNhLMafcf",
+      "name": "sub-workflow"
+    }
+  ]
+}

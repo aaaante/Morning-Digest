@@ -1,0 +1,801 @@
+{
+  "name": "01 🔥⬆️ Morning Digest Orchestrator | Case",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        32,
+        960
+      ],
+      "id": "76a3c563-14e6-493e-8f8b-bfc5ba3ab5bd",
+      "name": "Schedule Trigger",
+      "notesInFlow": true,
+      "notes": "Starts the run once a day at 08:00. Change the time here and nowhere else."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "979436d9-d14a-4af8-b606-96732657c5a1",
+              "name": "run_id",
+              "value": "={{ 'digest_' + $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "8ea42be8-32fd-4242-b977-c8ec8b9b972d",
+              "name": "started_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        192,
+        960
+      ],
+      "id": "84f23893-373a-4b92-9c71-4b7b89ca02fc",
+      "name": "Init",
+      "notes": "Stamps this morning with an id that every later row carries. Nothing in the chain works if it is missing."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "jbu2EHzxnfmkt5tm",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/jbu2EHzxnfmkt5tm",
+          "cachedResultName": "03 🔄 Worker X | Case"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('Init').first().json.run_id }}"
+          },
+          "matchingColumns": [
+            "run_id"
+          ],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        960
+      ],
+      "id": "1a7a70b9-86b9-45e8-8349-26e0e0de2771",
+      "name": "X RSS",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Starts the X collector and moves on without waiting. On Error is Continue: if it cannot be started, the other two still run.\n\nAFTER IMPORT: re-select the workflow from the dropdown."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "T8wIjIG8jNorkXvo",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/T8wIjIG8jNorkXvo",
+          "cachedResultName": "04 🔄 Worker Reddit | Case"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('Init').first().json.run_id }}"
+          },
+          "matchingColumns": [
+            "run_id"
+          ],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        624,
+        1024
+      ],
+      "id": "f2015092-b5ee-49e7-aa20-aa527f88fb5b",
+      "name": "Reddit RSS",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Starts the Reddit collector and moves on without waiting. On Error is Continue: if it cannot be started, the other two still run.\n\nAFTER IMPORT: re-select the workflow from the dropdown."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4a44a288-dce2-473c-935e-0eed7365ef89",
+              "leftValue": "={{ $json.all_reported }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1328,
+        960
+      ],
+      "id": "a6da94ad-1871-4f37-ac5c-7faf62170ea5",
+      "name": "All Sources Complete?",
+      "notes": "The one question the run branches on: has everyone answered. Not \"did everyone succeed\" - a collector that reported a problem has finished."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0f131652-f7e1-4f63-86b6-b2d6bbdad32c",
+              "leftValue": "={{ $runIndex }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1600,
+        1088
+      ],
+      "id": "c85666ae-285b-4af7-afca-b3e9975afb80",
+      "name": "Retries Remaining?",
+      "notes": "Allows up to three more checks. After that the run continues without whoever is still silent."
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "returnAll": true,
+        "where": {
+          "values": [
+            {
+              "column": "run_id",
+              "value": "={{ $('Init').item.json.run_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        976,
+        960
+      ],
+      "id": "ce31bc00-fdcc-48a0-bf1c-6e90bf952f02",
+      "name": "Load Current Run Results",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "notes": "Reads every row written for this morning. Stops the run if the read fails: with no data, continuing would report all three sources as missing when they may have been fine.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Build Missing Rows\n// Turns the validator's verdict into one row per source that never\n// reported, so every expected source ends the run with exactly one\n// row in digest_results describing its state.\n//\n// Why a row per source instead of one row holding a list: a list has\n// to be encoded into a text column and decoded again by two different\n// readers, and when the encoding silently produces an empty list\n// nothing downstream can tell that apart from \"nothing was missing\".\n// A row per source is read by exactly the same rule as a worker's own\n// row, so there is one way to read this table and no second format.\n// ---------------------------------------------------------------\n\nconst verdict = $input.first().json;\n\nconst runId = String(verdict.run_id ?? '').trim();\nconst missing = Array.isArray(verdict.missing_sources)\n  ? verdict.missing_sources.filter(Boolean)\n  : [];\n\n// Reaching this node means the run gave up waiting, which by\n// definition means at least one source never reported. An empty list\n// here is a contradiction in the logic upstream, not a quiet morning -\n// so it stops the run and raises an alert instead of writing nothing\n// and letting the digest go out as if the check had happened.\nif (!runId) {\n  throw new Error('Build Missing Rows: the verdict carried no run_id.');\n}\n\nif (missing.length === 0) {\n  throw new Error(\n    'Build Missing Rows: reached the give-up branch with an empty missing list. ' +\n    'all_reported must have been false, so this should be impossible - ' +\n    'check the condition on \"All Sources Complete?\".'\n  );\n}\n\nreturn missing.map(source => ({\n  json: {\n    run_id: runId,\n    source: String(source),\n    // The placeholder status. Readers rank it below any real result,\n    // so a row that arrives late still wins over it.\n    status: '⏳',\n  },\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        1104
+      ],
+      "id": "74dd8d55-b388-4e42-8283-2623c6c9da63",
+      "name": "build_missing_rows",
+      "notes": "Turns the verdict into one row per silent source. Stops the run if it is ever reached with nothing missing - that combination means something upstream is wrong."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}",
+            "source": "={{ $json.source }}",
+            "status": "={{ $json.status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Releases text",
+              "displayName": "Releases text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Reddit text",
+              "displayName": "Reddit text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "X text",
+              "displayName": "X text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1952,
+        1104
+      ],
+      "id": "fc60d998-389a-43e0-b636-36caf625417a",
+      "name": "Insert placeholders",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Writes the hourglass rows, so the message can name the source that did not answer and the time it stopped waiting.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "fS1ZWkC7nA7ipRXY",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/fS1ZWkC7nA7ipRXY",
+          "cachedResultName": "02 🔄 n8n Releases | Case"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('Init').first().json.run_id }}"
+          },
+          "matchingColumns": [
+            "run_id"
+          ],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        1008
+      ],
+      "id": "73348210-cb59-40d0-a864-dec9c175919f",
+      "name": "n8n Releases",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Starts the releases collector and moves on without waiting. On Error is Continue: if it cannot be started, the other two still run.\n\nAFTER IMPORT: re-select the workflow from the dropdown."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "IQdyMNW1kmpMWwz8",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/IQdyMNW1kmpMWwz8",
+          "cachedResultName": "05 🔥⬇️ Digest Aggregator | Case"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('Init').item.json.run_id }}"
+          },
+          "matchingColumns": [
+            "run_id"
+          ],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1600,
+        864
+      ],
+      "id": "4bfa9745-f063-4f27-8531-78dd88bfda74",
+      "name": "Call '05 🔥⬇️ Digest Aggregator | Case'",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Hands over to the workflow that builds and sends the message.\n\nAFTER IMPORT: re-select the workflow from the dropdown."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Validator\n// Decides how the run went. Reads the rows the three workers wrote for\n// this run and reports, per source, whether it succeeded, warned, or\n// never reported at all. Makes no routing decision itself - it only\n// produces the flags the next node routes on.\n//\n// Row selection and status reading deliberately match\n// 'Build Digest Message' in the Digest Aggregator. Both read the same\n// table for the same run, so if they judged it differently the digest\n// could contradict the orchestrator's own verdict about that morning.\n// ---------------------------------------------------------------\n\n// 1. Run context. Both values come from Init, so every worker row and\n//    the timeout measurement are tied to the same run.\nconst runId = String($('Init').first().json.run_id).trim();\nconst startedAt = $('Init').first().json.started_at;\n\n// 2. The contract: exactly these three sources are expected to report.\n//    A source absent from this list is ignored even if it wrote a row.\nconst expected = ['reddit', 'x', 'releases'];\n\n// ---- helpers ---------------------------------------------------\n\n// 3. Sources are compared lower-case and trimmed, so casing differences\n//    between workers cannot cause a false 'missing'.\nfunction normalizeSource(value) {\n  return String(value || '')\n    .trim()\n    .toLowerCase();\n}\n\n// 4. Workers write status as an emoji or as a word, and the two are not\n//    interchangeable as plain strings. This maps both forms onto three\n//    internal values.\n//    The U+FE0F strip matters: an emoji may or may not carry the\n//    variation selector, and without removing it the comparison fails on\n//    a character that is invisible in the UI. Everything below therefore\n//    compares against the stripped form only.\n//    Matching is by substring, not equality, so a status that carries an\n//    extra word ('⚠ partial', 'failed: 402') is still recognised. This is\n//    the same test the aggregator applies.\nfunction normalizeStatus(value) {\n  const status = String(value || '')\n    .trim()\n    .replace(/\\uFE0F/g, '')\n    .toLowerCase();\n\n  if (\n    status.includes('✅') ||\n    status.includes('✔') ||\n    status.includes('done') ||\n    status.includes('success')\n  ) {\n    return 'success';\n  }\n\n  if (\n    status.includes('⚠') ||\n    status.includes('warn') ||\n    status.includes('error') ||\n    status.includes('fail')\n  ) {\n    return 'warning';\n  }\n\n  // The orchestrator's own placeholder, written for a source that never\n  // reported. It is not a result - it is a record that the run stopped\n  // waiting. Treated below exactly like no row at all.\n  if (\n    status.includes('⏳') ||\n    status.includes('pending') ||\n    status.includes('waiting')\n  ) {\n    return 'placeholder';\n  }\n\n  return 'unknown';\n}\n\n// 5. The digest text lives in one column, digest_text. It used to live\n//    in a column per source, which meant every row carried two NULLs and\n//    both readers had to try each name in turn. Which source a row\n//    belongs to is already in `source`; storing that twice was the whole\n//    problem. The aggregator reads the same field the same way.\nfunction readText(row) {\n  if (!row) return '';\n\n  return String(row.digest_text ?? '').trim();\n}\n\n// 6. Unparseable or missing timestamps sort as oldest rather than\n//    throwing off the comparison with NaN.\nfunction getTimestamp(value) {\n  const timestamp = Date.parse(String(value || '').trim());\n  return Number.isFinite(timestamp) ? timestamp : 0;\n}\n\n// 7. Read what is on the table and keep only this run's rows.\n//    The filter is what allows two runs to overlap without mixing.\n//    A row whose run_id is empty or null belongs to no run and is\n//    dropped here - see the note in the workflow's error-handling\n//    sticky about why that can happen.\nconst rows = $input\n  .all()\n  .map(item => item.json)\n  .filter(row => String(row.run_id || '').trim() === runId);\n\n// 8. Choose one row per source.\n//    A source can hold more than one row for the same run - a warning\n//    written on one path and a success on another. The select returns\n//    them in no guaranteed order, so picking \"the last one seen\" made\n//    the verdict depend on how the database felt like answering.\n//    The rule, identical to the aggregator's:\n//      a) if any warning row exists for the source, only warnings are\n//         considered - a problem that happened is not cancelled by a\n//         later success;\n//      b) among the candidates, the newest by created_at wins.\nfunction pickRow(source) {\n  const sourceRows = rows.filter(row => normalizeSource(row.source) === source);\n\n  if (!sourceRows.length) return null;\n\n  const warningRows = sourceRows.filter(\n    row => normalizeStatus(row.status) === 'warning'\n  );\n\n  //  c) a placeholder ranks below every real row. If the source\n  //     reported after the orchestrator had given up on it, the real\n  //     result wins and the placeholder is ignored.\n  const realRows = sourceRows.filter(\n    row => normalizeStatus(row.status) !== 'placeholder'\n  );\n\n  const candidates =\n    warningRows.length > 0 ? warningRows :\n    realRows.length > 0 ? realRows :\n    sourceRows;\n\n  return candidates\n    .slice()\n    .sort((a, b) => getTimestamp(b.created_at) - getTimestamp(a.created_at))[0];\n}\n\n// 9. Buckets, filled in the next loop. Kept separate so the output can\n//    name exactly which source is in which state.\nconst successSources = [];\nconst warningSources = [];\nconst missingSources = [];\nconst unknownStatusSources = [];\n\nconst branchStatuses = {};\n\n// 10. Classify every expected source.\nfor (const source of expected) {\n  const row = pickRow(source);\n\n  // 10a. Four possible states per source: no row written yet, success,\n  //      warning, or a status that matched neither list. Each writes a\n  //      uniform entry into branchStatuses, so a consumer can render the\n  //      run without re-checking the raw values.\n  const status = row ? normalizeStatus(row.status) : 'missing';\n\n  // No row at all, or only the orchestrator's placeholder: either way\n  // the source has not reported. This is what all_reported is built on,\n  // so a placeholder must never be mistaken for a report - otherwise\n  // writing the placeholder would itself make the run look complete.\n  if (!row || status === 'placeholder') {\n    missingSources.push(source);\n    branchStatuses[source] = {\n      status: 'missing',\n      emoji: '⏳',\n      message: row\n        ? 'Orchestrator stopped waiting for this source'\n        : 'No row in digest_results yet',\n      created_at: row?.created_at || '',\n    };\n    continue;\n  }\n  const rowCount = rows.filter(\n    item => normalizeSource(item.source) === source\n  ).length;\n\n  const entry = {\n    status,\n    emoji: status === 'success' ? '✅' : status === 'warning' ? '⚠️' : '❓',\n    message: readText(row),\n    created_at: row.created_at || '',\n    // 10b. More than one row for a source is not an error, but it is\n    //      worth seeing in Executions: it means two paths in that worker\n    //      both wrote a verdict.\n    rows_for_source: rowCount,\n  };\n\n  if (status === 'success') {\n    successSources.push(source);\n  } else if (status === 'warning') {\n    warningSources.push(source);\n  } else {\n    unknownStatusSources.push(source);\n    entry.raw_status = row.status || '';\n  }\n\n  branchStatuses[source] = entry;\n}\n\n// 11. How long the run has been waiting, measured from Init.\n//     Diagnostics only - the waiting ceiling is enforced by the Wait and\n//     'Retries Remaining?' nodes, not here.\nconst started = Date.parse(String(startedAt || '').trim());\nconst waitedSeconds = Number.isFinite(started)\n  ? Math.round((Date.now() - started) / 1000)\n  : null;\n\n// 12. Everything that is not a clean success, in one list.\nconst failedSources = [\n  ...warningSources,\n  ...missingSources,\n  ...unknownStatusSources,\n];\n\n// 13. Roll-up flags describing the run as a whole.\nconst allSuccess = successSources.length === expected.length;\nconst allFailed = successSources.length === 0;\n\n// 13a. The field the run is routed on.\n//      Waiting again only helps a source that has not written a row yet.\n//      A source that reported a warning has already finished, so polling\n//      would keep re-reading the same row and burn the whole window for\n//      nothing. So the gate is \"has everyone reported\", not \"did everyone\n//      succeed\" - a warning passes straight through and is carried into\n//      the digest as a warning.\nconst allReported = missingSources.length === 0;\n\n// 14. Output: a single item describing the whole run. all_reported is the\n//     only field routed on; the rest is the diagnostic record you see in\n//     Executions. rows carries the raw rows for that same purpose.\nreturn [\n  {\n    json: {\n      run_id: runId,\n\n      all_reported: allReported,\n      all_success: allSuccess,\n      all_failed: allFailed,\n\n      has_branch_issues: failedSources.length > 0,\n      has_warnings: warningSources.length > 0,\n\n      success_sources: successSources,\n      warning_sources: warningSources,\n      missing_sources: missingSources,\n      unknown_status_sources: unknownStatusSources,\n      failed_sources: failedSources,\n\n      branch_statuses: branchStatuses,\n\n      waited_seconds: waitedSeconds,\n      rows,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        960
+      ],
+      "id": "02a0b842-f40c-41cf-b117-017d4cb11520",
+      "name": "Validator, Evaluate Source Results",
+      "notes": "Decides how the morning went: who succeeded, who reported a problem, who has not answered.\n\nReads the table by the same rules as Build Digest Message in the aggregator. The two must stay in step."
+    },
+    {
+      "parameters": {
+        "amount": 15
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        816,
+        960
+      ],
+      "id": "112ea665-fa38-4e51-8769-4aa87a8c5e39",
+      "name": "Wait Before Re-check",
+      "webhookId": "46650f2b-c224-48a6-86be-258835003324",
+      "notes": "Pauses 15 seconds between checks. Four checks in all, so about a minute before the run gives up on a silent source."
+    },
+    {
+      "parameters": {
+        "content": "# Morning Digest\n\nEvery morning this collects what happened in three places -\nReddit, X and the n8n release notes - and sends one message instead of\nthree tabs to check.\n\nFive workflows. This one is the conductor: it starts the other three,\nwaits for their answers, and hands the result to the one that sends\nthe message.\n\n```\n01 Orchestrator   <- you are here\n02 n8n Releases   |\n03 Worker X       |  collect and summarise, one source each\n04 Worker Reddit  |\n05 Aggregator     builds the message and sends it\n\n```\n\n## Before the first run\n\nFive steps, in this order. None can be skipped.\n\n1. **Database.** Run `schema-sql/01_schema.sql` once. It creates the\nfour tables this system writes to. There is a second file,\n`02_error_log_token_usage.sql`, for the error log and the token\ncounter - skip it if you do not have those two workflows.\n2. **Credentials.** In each workflow connect your own accounts:\nPostgres everywhere, OpenAI and DeepSeek in the three collectors,\nTelegram in the aggregator.\n3. **Links between workflows.** Every node with an arrow icon points at\nanother workflow by an internal id. Those ids belong to the machine\nthis was built on. Open each one and pick the right workflow from the\ndropdown.\n4. **Failure alerts.** In each of the five: Settings -> Error Workflow\n-> choose your error handler. Without this, a workflow that crashes\nfails quietly.\n5. **Recipient.** In `05 Aggregator`, set the Telegram chat that should\nreceive the digest.\n\nFull instructions: `SETUP.md`\n\n## Do not change these two apart\n\n`Validator, Evaluate Source Results` here and `Build Digest Message` in\nthe aggregator read the same table by the same rules. Change one\nwithout the other and the digest will disagree with this workflow\nabout the same morning - and neither will look broken.\n",
+        "height": 1088,
+        "width": 620,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -672,
+        912
+      ],
+      "id": "f81aa37a-d412-43a1-bfea-62a29b929133",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## 1 · Starting the sources\n\n`Init` stamps this morning with an id. Everything written from here on\ncarries it - that is how three separate workflows produce one message.\n\nThe three nodes after it start the collectors and do not wait. Each\nworks at its own pace; a slow source cannot hold up a fast one.\n\nIf starting one fails, the other two still run. One broken source\ncosts you one section of the digest, not the whole thing.",
+        "height": 310,
+        "width": 620,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        1264
+      ],
+      "id": "710bb5e4-0de7-4b42-ad87-37b066c461d9",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Waiting for answers\n\nEach collector writes a row when it finishes. This part waits for\nthose rows to appear: check, wait fifteen seconds, check again - four\ntimes in all. As soon as all three have written something it stops\nwaiting, so a quiet morning costs no idle minute.\n\n**It waits for an answer, not for success.** A collector reporting \"I\nran and found nothing useful\" has answered; waiting longer would only\nre-read the same row. Only silence is worth waiting for.\n\nAfter about a minute it gives up on whoever is still silent and goes\non without them. The digest arrives on time, one section short, and\nsays so.",
+        "height": 394,
+        "width": 700,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        1264
+      ],
+      "id": "f4969390-26db-440f-920b-f24be93d3704",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## 3 · When someone does not answer\n\nFor every collector that never wrote anything, this writes a row\nsaying so - an hourglass instead of a result.\n\nThis is the part most systems skip, and the reason this one exists.\nWithout it, a source that failed and a source with nothing to report\nlook identical: both simply absent. The digest would quietly get\nshorter and nobody would notice for weeks.\n\nIf the result turns up later, the real answer wins over the hourglass.\nThe record keeps both.",
+        "height": 386,
+        "width": 616,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        1616
+      ],
+      "id": "9ffddb93-dde9-44b6-b44c-4bc2fd7fd719",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## 4 · Sending\n\nBoth paths end here - everyone answered, or the wait ran out.\n\nThe aggregator reads the results table, builds the message and sends\nit. Separate on purpose: changing how the message looks never touches\nhow the sources are collected.",
+        "height": 306,
+        "width": 704,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        1696
+      ],
+      "id": "1d6d14a2-7b69-451c-a212-4f8f1fa9ea48",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "## Author\n\n![Aleksandra Pundalova](https://2.gravatar.com/avatar/89681f4dcd2fac3985b95038319bba23c17b06d4a527848264f38e06925ac6e4?s=250)\n\n**Aleksandra Pundalova**  \nn8n Developer · Automation Engineer\n\nI build workflow automation systems with API integrations, orchestration, error handling, and structured data flows.\n\n[LinkedIn](https://www.linkedin.com/in/aleksandra-pundalova/)",
+        "height": 544,
+        "width": 620,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        1456
+      ],
+      "id": "5b73d00f-f8de-4c8e-b3a1-7794ec71d8e0",
+      "name": "Sticky Note5"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Init",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init": {
+      "main": [
+        [
+          {
+            "node": "n8n Releases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reddit RSS": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Re-check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "X RSS": {
+      "main": [
+        [
+          {
+            "node": "Reddit RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All Sources Complete?": {
+      "main": [
+        [
+          {
+            "node": "Call '05 🔥⬇️ Digest Aggregator | Case'",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retries Remaining?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retries Remaining?": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Re-check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "build_missing_rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Current Run Results": {
+      "main": [
+        [
+          {
+            "node": "Validator, Evaluate Source Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build_missing_rows": {
+      "main": [
+        [
+          {
+            "node": "Insert placeholders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert placeholders": {
+      "main": [
+        [
+          {
+            "node": "Call '05 🔥⬇️ Digest Aggregator | Case'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "n8n Releases": {
+      "main": [
+        [
+          {
+            "node": "X RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validator, Evaluate Source Results": {
+      "main": [
+        [
+          {
+            "node": "All Sources Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Re-check": {
+      "main": [
+        [
+          {
+            "node": "Load Current Run Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "adfeb295-51c8-4ab3-a966-210abfdbae66",
+  "meta": {
+    "instanceId": "4fe34efa3c148793670389a403194d774dd481c6b5be33fcbaa617ff9839c52b"
+  },
+  "nodeGroups": [],
+  "id": "Qc1RK9xp1cnDf00B",
+  "tags": [
+    {
+      "updatedAt": "2026-07-23T08:49:04.909Z",
+      "createdAt": "2026-07-23T08:49:04.909Z",
+      "id": "kv6NeoaAelM9qtsg",
+      "name": "scheduled"
+    },
+    {
+      "updatedAt": "2026-07-23T08:05:39.556Z",
+      "createdAt": "2026-07-23T08:05:39.556Z",
+      "id": "vwvOG18Z6sEEtF0B",
+      "name": "digest"
+    },
+    {
+      "updatedAt": "2026-07-23T08:49:04.952Z",
+      "createdAt": "2026-07-23T08:49:04.952Z",
+      "id": "5UKQI9KtgEOPDRED",
+      "name": "orchestrator"
+    }
+  ]
+}

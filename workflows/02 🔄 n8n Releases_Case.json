@@ -1,0 +1,1071 @@
+{
+  "name": "02 🔄 n8n Releases | Case",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "run_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -352,
+        704
+      ],
+      "id": "22b7df99-46b7-48f5-a2ce-f2b69d9b3ef9",
+      "name": "When Executed by Another Workflow",
+      "notes": "Called by the orchestrator with the run_id for this morning. Every row this worker writes carries it, which is how the aggregator knows the rows belong together."
+    },
+    {
+      "parameters": {
+        "url": "https://github.com/n8n-io/n8n/releases.atom",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -160,
+        704
+      ],
+      "id": "02924c8e-2e51-48fa-b0a8-c751306c6cef",
+      "name": "Load Releases",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Main source: the public Atom feed of releases for n8n-io/n8n. No key and no account needed. SETUP: nothing to configure."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-0000000000c1",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        16,
+        704
+      ],
+      "id": "49bedd1e-e686-4f9c-a029-ad6a3d5b3196",
+      "name": "Primary Feed Failed?",
+      "notes": "An error item means the feed did not answer, so the run switches to the API. Anything else goes straight to the cleaner."
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/n8n-io/n8n/releases",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-morning-digest"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        128,
+        528
+      ],
+      "id": "0c6db363-25a0-42d4-89e7-c06852d46cbd",
+      "name": "Load Releases (Fallback)",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "notes": "Fallback source, used only when the Atom feed fails. The same releases in a different shape - the cleaner handles both. The User-Agent header is not optional: GitHub rejects requests without one. Unauthenticated calls are capped at 60 per hour per IP, ample for one run a day. SETUP: nothing to configure."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================================\n// Parse Feed\n// One cleaner for both n8n release sources.\n//\n// Input:\n//   1. Parsed Atom entries from:\n//      https://github.com/n8n-io/n8n/releases.atom\n//\n//   2. GitHub API release objects from:\n//      https://api.github.com/repos/n8n-io/n8n/releases\n//\n// Output:\n//   One n8n item per concrete release.\n//\n// This node only:\n//   - detects which source answered;\n//   - maps both source formats into one output contract;\n//   - extracts guid directly from the source-provided release URL;\n//   - preserves n8n item linking through pairedItem;\n//   - sends every concrete release into Loop Over Releases.\n//\n// It does NOT:\n//   - check PostgreSQL;\n//   - decide whether a release is new;\n//   - select only one release;\n//   - compare versions;\n//   - filter prereleases;\n//   - stop after the first item.\n//\n// PostgreSQL UNIQUE(guid) and Loop Over Releases handle duplicates.\n//\n// Common storage contract:\n//   source\n//   guid\n//   url\n//   item_text\n//   posted\n//\n// Dedup key example:\n//\n//   https://github.com/n8n-io/n8n/releases/tag/n8n%402.32.5\n//   -> guid = n8n@2.32.5\n//\n// Movable aliases such as:\n//   /tag/stable\n//   /tag/beta\n//\n// are skipped because they are not immutable release identifiers.\n// ===================================================================\n\nconst SOURCE = 'releases';\nconst MAX_NOTES_CHARS = 4000;\n\n// n8n ships experimental and beta builds alongside stable ones, several\n// times a week. The GitHub API states it in a field; the Atom feed does\n// not, so the tag has to be read. Both are folded into one verdict here,\n// which is the only place the rule is written down.\nconst PRERELEASE_MARKERS = ['-exp', '-beta', '-rc', '-alpha', '-next', '-canary'];\n\n// Prereleases are dropped, not reported. The loop below hands one new\n// item per run to the digest, so an experimental build sitting at the top\n// of the feed would take the slot and push the stable release it precedes\n// to the next morning - one day of delay per experimental build ahead of\n// it. Filtering keeps the slot for releases people actually run.\nconst REPORT_PRERELEASES = false;\n\n// Printed at the top of the notes when a build is not a stable release.\n// With the filter on, this only ever appears if a build got past the\n// markers above - which makes it a canary rather than dead code: seeing\n// it in a digest means the list needs a new entry.\n// It goes into item_text on purpose: item_text is what is stored and what\n// the model reads, so the label survives both the database and the\n// summary instead of living only in a field nobody prints.\nconst PRERELEASE_BANNER = '[prerelease build - not a stable release]';\n\n// ---- shared helpers ----------------------------------------------\n\nfunction decodeEntities(value) {\n  return String(value ?? '')\n    .replace(/<!\\[CDATA\\[/g, '')\n    .replace(/\\]\\]>/g, '')\n    .replace(\n      /&#x([0-9a-f]+);/gi,\n      (_, hex) => String.fromCodePoint(parseInt(hex, 16)),\n    )\n    .replace(\n      /&#(\\d+);/g,\n      (_, dec) => String.fromCodePoint(Number(dec)),\n    )\n    .replace(/&apos;/g, \"'\")\n    .replace(/&#39;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&');\n}\n\nfunction stripHtml(value) {\n  return String(value ?? '')\n    .replace(/<!--[\\s\\S]*?-->/g, '')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/(p|div|h[1-6]|tr)>/gi, '\\n')\n    .replace(/<li[^>]*>/gi, '- ')\n    .replace(/<\\/li>/gi, '\\n')\n    .replace(/<[^>]+>/g, '')\n    .trim();\n}\n\n// Extracts the immutable release tag directly from GitHub's URL.\n//\n// Concrete release:\n//   /releases/tag/n8n%402.32.5\n//   -> n8n@2.32.5\n//\n// Movable alias:\n//   /releases/tag/stable\n//   -> null\nfunction concreteGuidFromUrl(url) {\n  const found = String(url ?? '').match(\n    /\\/releases\\/tag\\/([^/?#]+)/i,\n  );\n\n  if (!found) {\n    return null;\n  }\n\n  let tag;\n\n  try {\n    tag = decodeURIComponent(found[1]);\n  } catch {\n    return null;\n  }\n\n  const cleanTag = String(tag).trim();\n\n  return /^n8n@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/i.test(cleanTag)\n    ? cleanTag\n    : null;\n}\n\n// A build is a prerelease if the API says so, or if the tag says so.\n// The API is authoritative when present; the tag is the fallback for the\n// Atom feed, which carries no such field.\nfunction isPrereleaseBuild(guid, apiPrerelease) {\n  if (apiPrerelease === true) return true;\n\n  const tag = String(guid ?? '').toLowerCase();\n  return PRERELEASE_MARKERS.some(marker => tag.includes(marker));\n}\n\nfunction versionOf(guid) {\n  const found = String(guid ?? '').match(\n    /^n8n@(.+)$/i,\n  );\n\n  return found\n    ? found[1]\n    : null;\n}\n\nfunction toDate(value) {\n  if (!value) {\n    return null;\n  }\n\n  const date = new Date(value);\n\n  return Number.isNaN(date.getTime())\n    ? null\n    : date;\n}\n\nfunction dayOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString().slice(0, 10)\n    : null;\n}\n\nfunction isoOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString()\n    : null;\n}\n\nfunction cleanNotes(value) {\n  const decoded = decodeEntities(value);\n\n  const withoutGeneratedBlocks = decoded\n    .replace(\n      /<!--\\s*stage-review-badge-begin\\s*-->[\\s\\S]*?<!--\\s*stage-review-badge-end\\s*-->/gi,\n      '',\n    )\n    .replace(\n      /<!--\\s*This is an auto-generated description by cubic\\.\\s*-->[\\s\\S]*?<!--\\s*End of auto-generated description by cubic\\.\\s*-->/gi,\n      '',\n    );\n\n  const text = stripHtml(withoutGeneratedBlocks)\n    .replace(\n      /https?:\\/\\/github\\.com\\/[^\\s)]+\\/commit\\/[0-9a-f]+/gi,\n      '',\n    )\n    .replace(/\\(\\s*[0-9a-f]{7,40}\\s*\\)/gi, '')\n    .replace(/\\(\\s*\\)/g, '')\n    .replace(/[ \\t]+/g, ' ')\n    .replace(/[ \\t]*\\n[ \\t]*/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n\n  if (text.length <= MAX_NOTES_CHARS) {\n    return {\n      text,\n      truncated: false,\n    };\n  }\n\n  const cut = text.slice(\n    0,\n    MAX_NOTES_CHARS,\n  );\n\n  const lastBreak = cut.lastIndexOf('\\n');\n\n  return {\n    text: (\n      lastBreak > MAX_NOTES_CHARS / 2\n        ? cut.slice(0, lastBreak)\n        : cut\n    ).trim(),\n\n    truncated: true,\n  };\n}\n\n// ---- common output shape -----------------------------------------\n\nfunction normalize(raw, index) {\n  const guid = concreteGuidFromUrl(raw.url);\n  const notes = cleanNotes(raw.notes);\n\n  const prerelease = isPrereleaseBuild(guid, raw.apiPrerelease);\n\n  // The banner is prepended rather than filtered out. Dropping these\n  // builds would hide the fact that they shipped; passing them through\n  // unlabelled would present an experimental tag as a release. Labelling\n  // keeps both the event and its status.\n  const body = prerelease && notes.text\n    ? `${PRERELEASE_BANNER}\\n\\n${notes.text}`\n    : prerelease\n      ? PRERELEASE_BANNER\n      : notes.text;\n\n  return {\n    // Common storage contract\n    source: SOURCE,\n    guid,\n\n    // Keep the exact source-provided URL.\n    // Do not construct a URL from parsed text.\n    url: guid\n      ? String(raw.url ?? '').trim()\n      : '',\n\n    item_text: body,\n    posted: dayOf(raw.date),\n\n    // Workflow metadata\n    origin: raw.origin,\n    postNumber: index + 1,\n    publishedAt: isoOf(raw.date),\n\n    // Release-specific metadata\n    title:\n      String(raw.title ?? '').trim() ||\n      guid,\n\n    version: versionOf(guid),\n\n    notes_truncated:\n      notes.truncated,\n\n    author:\n      String(raw.author ?? '').trim(),\n\n    // 'stable' or 'prerelease'. Kept as a word rather than a boolean so\n    // it reads the same way in a database row and in an execution log.\n    channel: prerelease ? 'prerelease' : 'stable',\n\n    is_prerelease: prerelease,\n\n    // What the API itself claimed, kept separate from the verdict above\n    // so a disagreement between the field and the tag stays visible.\n    api_prerelease:\n      raw.apiPrerelease === true,\n\n    github_release_id:\n      raw.githubReleaseId ?? null,\n\n    // Internal field used only for pairedItem.\n    _inputIndex:\n      raw._inputIndex,\n  };\n}\n\n// ---- source-specific extraction ---------------------------------\n\n// RSS Read already converted the Atom feed into one n8n item\n// per Atom entry.\nfunction extractFromParsedItem(json, inputIndex) {\n  return {\n    origin: 'releases_atom',\n\n    url:\n      json.link ||\n      '',\n\n    title:\n      json.title ||\n      '',\n\n    author:\n      json.author ??\n      json.creator ??\n      '',\n\n    date:\n      json.isoDate ||\n      json.pubDate ||\n      json.updated ||\n      '',\n\n    notes:\n      json.content ||\n      json['content:encoded'] ||\n      json.contentSnippet ||\n      '',\n\n    apiPrerelease:\n      false,\n\n    githubReleaseId:\n      null,\n\n    // Links this normalized release back to the exact input item\n    // received by Parse Feed.\n    _inputIndex:\n      inputIndex,\n  };\n}\n\n// GitHub API fallback.\n//\n// The API can arrive either:\n//   - as one n8n item containing an array;\n//   - as one n8n item per GitHub release.\n//\n// Every output keeps the Parse Feed input index it originated from.\nfunction extractFromApi(releases, inputIndex) {\n  return releases\n    .filter(release =>\n      release &&\n      typeof release === 'object' &&\n      release.draft !== true,\n    )\n    .map(release => ({\n      origin: 'github_api',\n\n      url:\n        release.html_url ||\n        '',\n\n      title:\n        release.name ||\n        release.tag_name ||\n        '',\n\n      author:\n        release.author?.login ||\n        '',\n\n      date:\n        release.published_at ||\n        release.created_at ||\n        '',\n\n      notes:\n        release.body ||\n        '',\n\n      apiPrerelease:\n        release.prerelease === true,\n\n      githubReleaseId:\n        release.id ?? null,\n\n      // When one API item contains an array, every created release\n      // correctly points back to that same input item.\n      _inputIndex:\n        inputIndex,\n    }));\n}\n\n// ---- detect and extract input ------------------------------------\n\nconst inputItems = $input.all();\nconst raws = [];\n\nlet recognised = null;\n\nfor (\n  let inputIndex = 0;\n  inputIndex < inputItems.length;\n  inputIndex++\n) {\n  const json =\n    inputItems[inputIndex].json ?? {};\n\n  // Defensive case: item.json itself is an array.\n  if (Array.isArray(json)) {\n    recognised = 'GitHub API response';\n\n    raws.push(\n      ...extractFromApi(\n        json,\n        inputIndex,\n      ),\n    );\n\n    continue;\n  }\n\n  // HTTP Request may wrap the API array in data or body.\n  const apiArray =\n    Array.isArray(json.data)\n      ? json.data\n      : Array.isArray(json.body)\n        ? json.body\n        : null;\n\n  if (apiArray) {\n    recognised = 'GitHub API response';\n\n    raws.push(\n      ...extractFromApi(\n        apiArray,\n        inputIndex,\n      ),\n    );\n\n    continue;\n  }\n\n  // HTTP Request may produce one n8n item per API object.\n  if (\n    json.tag_name ||\n    json.html_url ||\n    json.target_commitish\n  ) {\n    recognised = 'GitHub API response';\n\n    raws.push(\n      ...extractFromApi(\n        [json],\n        inputIndex,\n      ),\n    );\n\n    continue;\n  }\n\n  // RSS Read produces one n8n item per parsed Atom entry.\n  if (\n    json.link ||\n    json.title ||\n    json.id\n  ) {\n    recognised = 'releases feed';\n\n    raws.push(\n      extractFromParsedItem(\n        json,\n        inputIndex,\n      ),\n    );\n  }\n}\n\nif (recognised === null) {\n  throw new Error(\n    'Parse Feed: the answer was neither the releases feed nor the GitHub API. ' +\n    'Fields seen: ' +\n    JSON.stringify(\n      inputItems.map(item =>\n        Object.keys(item.json ?? {}),\n      ),\n    ),\n  );\n}\n\nif (raws.length === 0) {\n  throw new Error(\n    `Parse Feed: a ${recognised} arrived but contained no release entries. ` +\n    'The source answered, but there was nothing to normalize.',\n  );\n}\n\n// ---- normalize every concrete release ----------------------------\n\n// Same principle as the Reddit cleaner:\n//\n// raw entries\n// -> normalize all entries\n// -> remove only entries without a stable unique key\n// -> pass every remaining item into Loop Over Releases.\n//\n// Alias entries such as stable and beta are skipped because their URLs\n// do not contain immutable release identifiers.\n//\n// No duplicate checking happens here.\n// ---- prerelease filter -------------------------------------------\n\n// Applied to both sources so they agree. The API flag is authoritative\n// when present; the tag is the fallback for the Atom feed, which carries\n// no such field. isPrereleaseBuild folds the two into one verdict.\nconst publishedRaws = REPORT_PRERELEASES\n  ? raws\n  : raws.filter(raw => !isPrereleaseBuild(concreteGuidFromUrl(raw.url), raw.apiPrerelease));\n\nconst skippedPrerelease = raws.length - publishedRaws.length;\n\n// Everything on the page was a prerelease. That is a normal night for\n// this repository, not a fault, so it must not raise an error - but it\n// also must not return nothing, because a source that writes no row at\n// all is reported as missing rather than quiet. One item carrying the\n// verdict is returned instead, and the IF in front of the loop routes it\n// straight to the \"nothing new\" message.\nif (publishedRaws.length === 0) {\n  return [\n    {\n      json: {\n        source: SOURCE,\n        origin: raws[0]?.origin ?? 'unknown',\n        no_new_releases: true,\n        skippedPrerelease,\n        message:\n          `The feed held ${raws.length} entr${raws.length === 1 ? 'y' : 'ies'}, ` +\n          'all of them prereleases. Nothing to report.',\n      },\n    },\n  ];\n}\n\nconst releases = publishedRaws\n  .map(normalize)\n  .filter(release =>\n    release.guid !== null &&\n    release.url !== '',\n  );\n\n// Counted against the filtered list: a prerelease that was deliberately\n// dropped is not a release with a missing tag, and folding the two\n// together would report a parsing problem where there is none.\nconst skippedWithoutConcreteGuid =\n  publishedRaws.length - releases.length;\n\nif (releases.length === 0) {\n  throw new Error(\n    `Parse Feed: ${publishedRaws.length} published release entr(ies) were parsed, ` +\n    'but none had a concrete n8n release tag in the source URL. ' +\n    'Nothing can be de-duplicated.',\n  );\n}\n\n// ---- return with explicit item linking ----------------------------\n\n// pairedItem restores the same item-linking behaviour used by the\n// Reddit worker.\n//\n// It allows downstream expressions such as:\n//\n//   $('When Executed by Another Workflow').item.json.run_id\n//\n// to walk backwards through the current release item and reach the\n// corresponding upstream execution item.\nreturn releases.map((release, index) => {\n  const {\n    _inputIndex,\n    ...releaseJson\n  } = release;\n\n  return {\n    json: {\n      ...releaseJson,\n      postNumber: index + 1,\n      skippedWithoutConcreteGuid,\n      skippedPrerelease,\n    },\n\n    pairedItem: {\n      item: _inputIndex,\n      input: 0,\n    },\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        704
+      ],
+      "id": "eeef87b6-772e-47e8-89cd-1af3aad9acc6",
+      "name": "Parse Feed",
+      "notes": "One cleaner for both sources. The output shape is decided in one place: guid, url, item_text, posted, publishedAt, title, version, author, channel. guid is the release tag taken out of the URL - the one value both sources agree on. Prereleases and drafts are dropped here."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        640,
+        704
+      ],
+      "id": "88d677e5-6d1a-4821-9f1d-3f5a5848556a",
+      "name": "Loop Over Releases",
+      "notes": "Walks the releases one at a time. The 'done' output is reached when every release on the page was already stored, which is the normal quiet morning."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "n8n_releases",
+          "mode": "list",
+          "cachedResultName": "n8n_releases"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "guid": "={{ $json.guid }}",
+            "url": "={{ $json.url }}",
+            "posted": "={{ $json.publishedAt }}",
+            "item_text": "={{ $json.item_text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "guid",
+              "displayName": "guid",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "item_text",
+              "displayName": "item_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "posted",
+              "displayName": "posted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        800,
+        704
+      ],
+      "id": "dda90153-0e9f-46d5-bb2b-e5fca24ecc64",
+      "name": "Save Release",
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Stores each release. The UNIQUE constraint on guid is the memory of what has already been reported - a refusal here is expected and is how an old release is recognised. SETUP: verify the schema and the n8n_releases table."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-0000000000c2",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "=duplicate key value",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        912,
+        800
+      ],
+      "id": "05de2b74-e933-415b-8b23-b639960797d5",
+      "name": "Already Collected?",
+      "notes": "A 'duplicate key' refusal means the release was already reported, so the run moves to the next one. Any other database error is a real fault and goes to the error path. The false branch must stay connected: unconnected, those errors vanish and the run still ends green."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.item_text }}\n\nRelease {{ $json.guid }}, published {{ $json.posted }}.\n\nSummarise this n8n release for a reader who runs n8n in production and has two minutes. Write two short paragraphs.\n\nFirst paragraph: what changed, in plain language. Group the changes rather than listing every line.\n\nSecond paragraph: who should care and why. If anything in these notes changes existing behaviour, requires a migration, or affects credentials, authentication or the database, say so explicitly and first. If nothing does, say that plainly instead of inventing significance.\n\nRules - things you must never do under any circumstances:\n\n- You do NOT invent anything. Use only the notes given in the message. Keep version numbers, node names and PR numbers exactly as they appear.\n- You do NOT reduce or strip down the meaning.\n- You do NOT write any description of the prompt into the result or into the output message.\n- You do NOT call a change breaking unless the notes say so.\n\nMeaning and facts are the PRIORITY!",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1280,
+        688
+      ],
+      "id": "a21cd933-e514-405a-a755-eebb3027bdff",
+      "name": "Summarize Release",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "notes": "Reads the stored row, not the parser output. The prompt is told to surface breaking changes first and to say so plainly when there are none - an invented significance is worse than a dull summary."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1280,
+        784
+      ],
+      "id": "1ec15103-8161-4616-bceb-4a5642d5e447",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "xiLL7pFzHfk8Rsni",
+          "name": "OpenAI API | Dev"
+        }
+      },
+      "notes": "Main model. SETUP: connect your own OpenAI credential."
+    },
+    {
+      "parameters": {
+        "model": "deepseek-v4-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        784
+      ],
+      "id": "1b2d3ab2-cf99-4b1c-86aa-d0ec3e97fe81",
+      "name": "DeepSeek Chat Model",
+      "credentials": {
+        "deepSeekApi": {
+          "id": "51088RZBp6EF3ffI",
+          "name": "DeepSeek | Dev"
+        }
+      },
+      "notes": "Fallback model, used when the main one fails. Wired to input 1 of the chain; the main model is input 0, and the order is the same in every worker. SETUP: connect your own DeepSeek credential."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-0000000000a1",
+              "name": "finalMessage",
+              "type": "string",
+              "value": "==🚀 n8n releases · {{ $('Save Release').item.json.guid }}\n\n{{ $json.text }}\n\n🔗 {{ $('Save Release').item.json.url }}\n📆 {{ $('Save Release').item.json.posted }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1664,
+        672
+      ],
+      "id": "18150144-9156-45c1-8309-0982adc68d1d",
+      "name": "Build Digest Text",
+      "notes": "Assembles the block the aggregator prints. Reads the row Postgres returned rather than the parser output, so what is shown is what was stored."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-0000000000a2",
+              "name": "finalMessage",
+              "type": "string",
+              "value": "=🚀 n8n releases · nothing new"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1664,
+        528
+      ],
+      "id": "025e3e53-6dd6-48f4-9be1-56e894d52aa5",
+      "name": "Build No-New-Releases Text",
+      "executeOnce": true,
+      "notes": "Reached when every release on the page was already stored. This is a real answer, not a failure: the source was read and there was nothing new."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "Releases",
+            "status": "✅",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}",
+            "digest_text": "={{ $json.finalMessage }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1888,
+        672
+      ],
+      "id": "c96c2cec-9521-4921-94f0-599cffcdae73",
+      "name": "Write Result (OK)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "The success row the aggregator reads. `source` must be exactly 'Releases': the orchestrator compares it against its list of expected sources, lower-cased. SETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "Releases",
+            "status": "⚠️",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1888,
+        944
+      ],
+      "id": "ad68c024-af86-4fa6-8b48-8f4a149470b5",
+      "name": "Write Result (Warning)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "postgres": {
+          "id": "IauQwD3aSfaFs3n2",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Writes a warning row with no text, so a source that finished without a result stays visible to the aggregator instead of disappearing. Same timestamp format as the success row on purpose. SETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Normalize Error\n// Every failure path in this worker routes here. Whatever shape the\n// failure arrived in, this node emits ONE flat record so the shared\n// Errors Cloud workflow can store every failure the same way.\n// ---------------------------------------------------------------\n\n// 1. The failing item(s) handed over by an error output.\nconst items = $input.all();\n\n// 2. Which node actually failed. $prevNode is the node that routed\n//    into this one. Falls back to a literal when unavailable.\nfunction getPreviousNodeName() {\n  if (typeof $prevNode !== 'undefined' && $prevNode?.name) {\n    return $prevNode.name;\n  }\n\n  return 'unknown_node';\n}\n\n// 3. Run id, read back from the trigger, so the failure can be tied\n//    to the morning it belongs to. Wrapped in try/catch on purpose:\n//    if the trigger cannot be reached the record is still emitted.\nfunction getRunId() {\n  try {\n    return $('When Executed by Another Workflow').first().json.run_id || '';\n  } catch {\n    return '';\n  }\n}\n\n// 4. Resolved once, before the map, so that in a multi-item failure\n//    every record names the same failing node.\nconst failedNode = getPreviousNodeName();\n\nreturn items.map(item => {\n  const raw = item.json ?? {};\n\n  // 5. Nodes fail in different shapes: some produce json.error, others\n  //    leave the fields at the top level. Use .error when present,\n  //    otherwise rebuild the same shape from the loose fields.\n  const rawError =\n    raw.error ??\n    {\n      message: raw.message ?? null,\n      name: raw.name ?? null,\n      stack: raw.stack ?? null,\n      code: raw.code ?? null,\n      status: raw.status ?? null,\n      statusCode: raw.statusCode ?? null,\n      statusMessage: raw.statusMessage ?? null,\n    };\n\n  // 6. The flat record Errors Cloud expects. source and workflow_name\n  //    identify THIS worker - they are hardcoded and must be changed\n  //    whenever this node is copied into another workflow.\n  return {\n    json: {\n      run_id: getRunId(),\n\n      source: 'n8n_releases',\n      workflow_name: '04 Worker - n8n Releases',\n\n      failed_node: failedNode,\n\n      raw_error: rawError,\n\n      worker_execution_id: String($execution.id),\n      created_at: $now.toFormat('yyyy-MM-dd HH:mm:ss')\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        1280
+      ],
+      "id": "83d54e44-1343-4fe8-ac68-54082362de13",
+      "name": "Normalize Error",
+      "notes": "Flattens whatever failure arrived into one consistent record. `source` is read by the Errors Cloud workflow, not by anything in this file - do not delete it as unused."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "3EPplv3wv2Ezp55s",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/3EPplv3wv2Ezp55s",
+          "cachedResultName": "⭕️ Errors Cloud | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "error_message": "={{ $json.raw_error?.message ?? $json.raw_error }}",
+            "execution_id": "={{ $json.worker_execution_id }}",
+            "failed_at": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "failed_at",
+              "displayName": "failed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2096,
+        1280
+      ],
+      "id": "958dccc2-059e-419c-b4bd-c8fe4f9cb885",
+      "name": "Call '⭕️ Errors Cloud'",
+      "onError": "continueRegularOutput",
+      "notes": "Classifies the failure and writes it to error_log. Not part of this file: delivered separately and not published as part of the public case study. AFTER IMPORT: re-select the real workflow. If you do not have it, this workflow still alerts through the Error Workflow named in its settings; set On Error to Continue so a missing link cannot fail the run."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "dq3TvsuVB5InxKtF",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/dq3TvsuVB5InxKtF",
+          "cachedResultName": "Token Usage | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "execution_id": "={{ $execution.id }}",
+            "Workflow_name": "={{ $workflow.name }}",
+            "workflow_id": "={{ $workflow.id }}",
+            "run_id": "={{ $('When Executed by Another Workflow').first().json.run_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "Workflow_name",
+              "displayName": "Workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2080,
+        672
+      ],
+      "id": "8d24377e-9bee-437a-b944-9b6d5b2634de",
+      "name": "Call 'Token Usage'",
+      "onError": "continueRegularOutput",
+      "notes": "Reports how many model tokens this run used, so the cost of the digest is a number you can query rather than a guess. Not part of this file: delivered separately and not published as part of the public case study. AFTER IMPORT: re-select the real workflow, the id stored here belongs to another installation. If you do not have it, leave On Error as Continue or delete the node - nothing downstream reads its output."
+    },
+    {
+      "parameters": {
+        "content": "## n8n releases\n\nReads the n8n release feed once a morning, takes the newest release\nnobody has seen yet, and writes a short summary for the digest.\n\n**Two sources, one is a spare.** If the release feed does not answer,\nthe same releases are fetched from GitHub's API instead. Either way\nthe rest of this workflow gets identical data.\n\n**It remembers what it already sent.** Every release is stored by its\nversion tag. The database refuses a duplicate, and that refusal is how\nan old release is recognised - normal, not a fault.\n\n**Experimental builds are skipped.** n8n publishes several a week;\nonly real releases reach the digest.\n\nAll three collectors are built this way. Learn one and you know the\nother two.",
+        "height": 492,
+        "width": 640,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1008,
+        960
+      ],
+      "id": "b0daa9b0-a06d-47e4-90ec-6288ba763f37",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "```\n01 Orchestrator   \n02 n8n Releases   |  <- you are here\n03 Worker X       |  collect and summarise, one source each\n04 Worker Reddit  |\n05 Aggregator     builds the message and sends it\n\n```\n\n## SETUP - this workflow\n\n1. **Models.** Connect your OpenAI credential to `OpenAI Chat Model`\nand your DeepSeek credential to `DeepSeek Chat Model`. The second is\nthe stand-in used when the first fails.\n\n2. **Two workflows at the end.** `Token Usage` and `Errors Cloud` are\nnot in this package - they are delivered separately. Either re-select\nyour own, or set their On Error to Continue. The digest works without\nthem; you lose the cost record and the error history.\n\nBoth sources need no keys.\n\nGeneral setup for all five workflows is in `01 Orchestrator`.",
+        "height": 520,
+        "width": 608,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1008,
+        400
+      ],
+      "id": "85781c6f-22a7-40a6-9db1-9a578c7824ed",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## When something goes wrong\n\nA morning with nothing new and a morning where the source was\nunreachable look different in the message. That difference is the\nwhole point.\n\n**Nothing new** -> the digest says so in one line.\n\n**Source failed** -> a warning row goes to the digest, and the failure\nis written to the error log with the exact step that broke.\n\nEither way the message arrives and the other two sources are\nunaffected.",
+        "height": 436,
+        "width": 540,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        1008
+      ],
+      "id": "ddbfa222-7c1f-402d-b240-5b2df82bbc2a",
+      "name": "Sticky Note2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Load Releases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Releases": {
+      "main": [
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primary Feed Failed?": {
+      "main": [
+        [
+          {
+            "node": "Load Releases (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Releases (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Feed": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Releases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Releases": {
+      "main": [
+        [
+          {
+            "node": "Build No-New-Releases Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Release",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Release": {
+      "main": [
+        [
+          {
+            "node": "Summarize Release",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Collected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Collected?": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Releases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Release": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Release",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Release",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Build Digest Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build No-New-Releases Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Result (OK)": {
+      "main": [
+        [
+          {
+            "node": "Call 'Token Usage'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error": {
+      "main": [
+        [
+          {
+            "node": "Call '⭕️ Errors Cloud'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "4058d2c8-f9a0-49f1-9891-70fc5df1b952",
+  "meta": {
+    "instanceId": "4fe34efa3c148793670389a403194d774dd481c6b5be33fcbaa617ff9839c52b"
+  },
+  "nodeGroups": [],
+  "id": "fS1ZWkC7nA7ipRXY",
+  "tags": [
+    {
+      "updatedAt": "2026-07-23T08:05:39.556Z",
+      "createdAt": "2026-07-23T08:05:39.556Z",
+      "id": "vwvOG18Z6sEEtF0B",
+      "name": "digest"
+    },
+    {
+      "updatedAt": "2026-07-23T08:05:39.561Z",
+      "createdAt": "2026-07-23T08:05:39.561Z",
+      "id": "6cJ7vmLPNhLMafcf",
+      "name": "sub-workflow"
+    }
+  ]
+}

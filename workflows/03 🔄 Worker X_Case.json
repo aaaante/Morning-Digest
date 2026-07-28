@@ -1,0 +1,1085 @@
+{
+  "name": "03 🔄 Worker X | Case",
+  "nodes": [
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "object",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        384,
+        400
+      ],
+      "id": "13628f48-3f9c-4476-a263-bcab99cf1c1b",
+      "name": "Primary Feed Failed?",
+      "notes": "Checks whether the main feed returned an error. If it did, switch to the backup source; if not, carry on."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-5-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1600,
+        496
+      ],
+      "id": "fca2a23a-0132-4d40-8241-bda6d187dda9",
+      "name": "OpenAI Chat Model",
+      "notesInFlow": true,
+      "credentials": {
+        "openAiApi": {
+          "id": "MS4tY3E6uFc3Xw4R",
+          "name": "OpenAI API | Dev"
+        }
+      },
+      "notes": "SETUP: connect your own OpenAI credential. Main model."
+    },
+    {
+      "parameters": {
+        "model": "deepseek-v4-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        1648,
+        496
+      ],
+      "id": "25f4bf6f-d94e-4406-9dc2-aa5c47d5866a",
+      "name": "DeepSeek Chat Model",
+      "notesInFlow": true,
+      "credentials": {
+        "deepSeekApi": {
+          "id": "FWzuVmmzH18V7XXF",
+          "name": "DeepSeek | Dev"
+        }
+      },
+      "notes": "SETUP: connect your own DeepSeek credential. Backup model, used automatically if the main one fails."
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "run_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        32,
+        400
+      ],
+      "id": "68d801a4-e333-44c5-99df-37d765409ba6",
+      "name": "When Executed by Another Workflow",
+      "notes": "Entry point. The orchestrator calls this worker and passes run_id. Does not trigger on its own."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "name": "finalMessage",
+              "value": "=✖️ X:\n\n{{ $json.text }}\n\n🔗 {{ $('Save Post').item.json.url }}\n📆 {{ $('Save Post').item.json.posted }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2000,
+        384
+      ],
+      "id": "94727df6-aa31-4958-af2e-4c2d69b2721a",
+      "name": "Build Digest Text",
+      "notes": "Assembles the digest text from the summary plus the post link and date."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "X",
+            "status": "✅",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}",
+            "digest_text": "={{ $json.finalMessage }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2272,
+        384
+      ],
+      "id": "708bdc74-e3f4-433f-9145-ba12f2519cb9",
+      "name": "Write Result (OK)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "oBEm6mSCyhqsVY8d",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "The success row the aggregator reads. `source` must be exactly 'X': the orchestrator compares it against its list of expected sources.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "digest_results",
+          "mode": "list",
+          "cachedResultName": "digest_results"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "source": "X",
+            "status": "⚠️",
+            "created_at": "={{ $now.toFormat('yyyy-LL-dd HH:mm:ss') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "digest_text",
+              "displayName": "digest_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2272,
+        544
+      ],
+      "id": "c49cea3e-248d-4bb2-9020-fe68396914f3",
+      "name": "Write Result (Warning)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "oBEm6mSCyhqsVY8d",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Writes a warning row with no text, so a source that finished without a result stays visible to the aggregator instead of disappearing.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------\n// Normalize Error\n// Every failure path in this worker routes here. Whatever shape the\n// failure arrived in, this node emits ONE flat record so the shared\n// Errors Cloud workflow can store every failure the same way.\n// ---------------------------------------------------------------\n\n// 1. The failing item(s) handed over by an error output.\nconst items = $input.all();\n\n// 2. Which node actually failed. $prevNode is the node that routed\n//    into this one. Falls back to a literal when unavailable.\nfunction getPreviousNodeName() {\n  if (typeof $prevNode !== 'undefined' && $prevNode?.name) {\n    return $prevNode.name;\n  }\n\n  return 'unknown_node';\n}\n\n// 3. Run id, read back from the trigger, so the failure can be tied\n//    to the morning it belongs to. Wrapped in try/catch on purpose:\n//    if the trigger cannot be reached the record is still emitted.\nfunction getRunId() {\n  try {\n    return $('When Executed by Another Workflow').first().json.run_id || '';\n  } catch {\n    return '';\n  }\n}\n\n// 4. Resolved once, before the map, so that in a multi-item failure\n//    every record names the same failing node.\nconst failedNode = getPreviousNodeName();\n\nreturn items.map(item => {\n  const raw = item.json ?? {};\n\n  // 5. Nodes fail in different shapes: some produce json.error, others\n  //    leave the fields at the top level. Use .error when present,\n  //    otherwise rebuild the same shape from the loose fields.\n  const rawError =\n    raw.error ??\n    {\n      message: raw.message ?? null,\n      name: raw.name ?? null,\n      stack: raw.stack ?? null,\n      code: raw.code ?? null,\n      status: raw.status ?? null,\n      statusCode: raw.statusCode ?? null,\n      statusMessage: raw.statusMessage ?? null,\n    };\n\n  // 6. The flat record Errors Cloud expects. source and workflow_name\n  //    identify THIS worker - they are hardcoded and must be changed\n  //    whenever this node is copied into another workflow.\n  return {\n    json: {\n      run_id: getRunId(),\n\n      source: 'x',\n      workflow_name: '🔄 Worker X',\n\n      failed_node: failedNode,\n\n      raw_error: rawError,\n\n      worker_execution_id: String($execution.id),\n      created_at: $now.toFormat('yyyy-MM-dd HH:mm:ss')\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        928
+      ],
+      "id": "453f2b4f-2775-4ccf-819e-e169764fa5ae",
+      "name": "Normalize Error",
+      "notes": "Flattens any failure into one consistent record before it is logged, so every failure is comparable. source and workflow_name identify this worker and are hardcoded."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "name": "finalMessage",
+              "value": "=✖️ X · nothing new",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2000,
+        224
+      ],
+      "id": "bfd3cea4-9f5e-4005-95c6-1aafc952cee9",
+      "name": "Build No-New-Posts Text",
+      "executeOnce": true,
+      "notes": "Used when the loop finished without finding anything new. Produces a short 'no new posts' line rather than an empty digest entry."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.item_text }} {{ $json.posted }} {{ $json.url }} Take this item and summarize it briefly, in a couple of sentences, in a digest style. In the next paragraph, explain why it may be useful, in no more than two sentences.\n\nRules - things you must never do under any circumstances:\n\n- You do NOT invent anything. Use only the sources given in the message, follow the instructions strictly, and keep exactly the units and figures present in the data,\n- You do NOT reduce or strip down the meaning,\n- You do NOT write any description of the prompt into the result or into the output message,\n\n\nMeaning and facts are the PRIORITY!\n",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1600,
+        400
+      ],
+      "id": "3992f98a-7e6e-41ca-a7de-69de0abd7064",
+      "name": "Summarize Post",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "notes": "Writes two short paragraphs: what the post says and why it matters. If the model fails, the spare model takes over automatically; if both fail, the run reports a warning instead of going quiet."
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "value": "case",
+          "mode": "list",
+          "cachedResultName": "case"
+        },
+        "table": {
+          "__rl": true,
+          "value": "x_rss",
+          "mode": "list",
+          "cachedResultName": "x_rss"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}",
+            "guid": "={{ $json.guid }}",
+            "url": "={{ $json.url }}",
+            "posted": "={{ $json.posted }}",
+            "item_text": "={{ $json.item_text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "guid",
+              "displayName": "guid",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "item_text",
+              "displayName": "item_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "posted",
+              "displayName": "posted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1136,
+        416
+      ],
+      "id": "e5f4a1ff-1d56-47e9-9eba-5f146481c07a",
+      "name": "Save Post",
+      "retryOnFail": false,
+      "waitBetweenTries": 5000,
+      "notesInFlow": true,
+      "credentials": {
+        "postgres": {
+          "id": "oBEm6mSCyhqsVY8d",
+          "name": "Postgres account | Dev"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "Stores each post. The UNIQUE constraint on the id is the memory of what has already been seen - a refusal here is expected.\n\nSETUP: verify the schema and table."
+    },
+    {
+      "parameters": {
+        "url": "https://nitter.net/n8n_io/rss",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        400
+      ],
+      "id": "865346d2-a065-486e-bd42-318ffb864035",
+      "name": "Load X Feed",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 2,
+      "notesInFlow": true,
+      "onError": "continueErrorOutput",
+      "notes": "Main source: the account feed through a mirror, no account needed. On failure the run switches to the spare source and logs the failure at the same time."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v2/scrape",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"url\": \"https://x.com/n8n_io\",\n  \"onlyMainContent\": true,\n  \"maxAge\": 0,\n  \"parsers\": [\n    \"pdf\"\n  ],\n  \"formats\": [\n    \"markdown\",\n    {\n      \"type\": \"json\",\n      \"schema\": {\n        \"creator\": \"\",\n        \"title\": \"\",\n        \"link\": \"\",\n        \"pubDate\": \"\",\n        \"dc:creator\": \"\",\n        \"content\": \"\",\n        \"contentSnippet\": \"\",\n        \"guid\": \"\",\n        \"isoDate\": \"\"\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        496,
+        256
+      ],
+      "id": "017908d2-3b0d-419f-ab64-f59276864809",
+      "name": "Scrape X Profile (Fallback)",
+      "retryOnFail": true,
+      "notesInFlow": true,
+      "onError": "continueErrorOutput",
+      "notes": "Spare source, used only when the main feed fails: reads the profile page directly.\n\nSETUP: set your API key on this node."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================================================================\n// Normalize Post\n// One cleaner for both X sources.\n//\n// Input  - either raw RSS XML from the mirror feed or a Firecrawl\n//          response containing `data.markdown`.\n//\n// Output core contract:\n//   source\n//   guid\n//   url\n//   item_text\n//   posted\n//\n// The same storage contract is used by Reddit, X and Releases.\n//\n// Dedup key: numeric status id taken out of the canonical post URL.\n// ===================================================================\n\nconst SOURCE = 'x';\nconst CANONICAL_HOST = 'https://x.com';\nconst DEFAULT_HANDLE = 'n8n_io';\n\n// ---- shared helpers ----------------------------------------------\n\nfunction decodeEntities(value) {\n  return String(value ?? '')\n    .replace(/<!\\[CDATA\\[/g, '')\n    .replace(/\\]\\]>/g, '')\n    .replace(\n      /&#x([0-9a-f]+);/gi,\n      (_, hex) => String.fromCodePoint(parseInt(hex, 16)),\n    )\n    .replace(\n      /&#(\\d+);/g,\n      (_, dec) => String.fromCodePoint(Number(dec)),\n    )\n    .replace(/&apos;/g, \"'\")\n    .replace(/&#39;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&');\n}\n\nfunction stripHtml(value) {\n  return String(value ?? '')\n    .replace(/<br\\s*\\/?>/gi, '\\n')\n    .replace(/<\\/p>/gi, '\\n')\n    .replace(/<[^>]+>/g, '')\n    .trim();\n}\n\nfunction unescapeMarkdown(value) {\n  return String(value ?? '')\n    .replace(\n      /\\\\([\\\\`*_{}[\\]()#+\\-.!>~|])/g,\n      '$1',\n    );\n}\n\nfunction statusIdFrom(url) {\n  const found = String(url ?? '')\n    .match(/\\/status\\/(\\d+)/);\n\n  return found\n    ? found[1]\n    : null;\n}\n\nfunction handleFrom(url) {\n  const found = String(url ?? '')\n    .match(/\\/([^/]+)\\/status\\/\\d+/);\n\n  return found\n    ? found[1]\n    : DEFAULT_HANDLE;\n}\n\nfunction canonicalUrl(url) {\n  const id = statusIdFrom(url);\n\n  if (!id) {\n    return '';\n  }\n\n  return (\n    `${CANONICAL_HOST}/` +\n    `${handleFrom(url)}/status/${id}`\n  );\n}\n\nfunction toDate(value) {\n  if (!value) {\n    return null;\n  }\n\n  const date = new Date(value);\n\n  return Number.isNaN(date.getTime())\n    ? null\n    : date;\n}\n\nfunction dayOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString().slice(0, 10)\n    : null;\n}\n\nfunction isoOf(value) {\n  const date = toDate(value);\n\n  return date\n    ? date.toISOString()\n    : null;\n}\n\nfunction collectLinks(text) {\n  const found =\n    String(text ?? '')\n      .match(/https?:\\/\\/[^\\s<>\")\\]]+/g) ?? [];\n\n  const cleaned = found\n    .map(url => url.replace(/[)\\].,]+$/, ''))\n    .filter(url => !/\\/status\\/\\d+/.test(url))\n    .filter(url => !/\\/pic\\//.test(url));\n\n  return [...new Set(cleaned)];\n}\n\nfunction cleanText(text) {\n  return String(text ?? '')\n    .replace(/https?:\\/\\/\\S+/g, '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .replace(/[ \\t]{2,}/g, ' ')\n    .trim();\n}\n\n// ---- common output shape -----------------------------------------\n\nfunction normalize(raw, index) {\n  const guid = statusIdFrom(raw.url);\n  const itemText = cleanText(raw.text);\n\n  return {\n    // Common source contract\n    source: SOURCE,\n    guid,\n    url: canonicalUrl(raw.url),\n    item_text: itemText,\n    posted: dayOf(raw.date),\n\n    // Workflow metadata\n    origin: raw.origin,\n    postNumber: index + 1,\n    publishedAt: isoOf(raw.date),\n\n    // X-specific metadata\n    account: raw.account || `@${DEFAULT_HANDLE}`,\n    links: collectLinks(raw.text),\n    likes: raw.likes,\n    retweets: raw.retweets,\n  };\n}\n\n// ---- source-specific extraction ---------------------------------\n\nfunction extractFromRss(xml) {\n  const blocks = String(xml)\n    .split('<item>')\n    .slice(1)\n    .map(block => block.split('</item>')[0]);\n\n  return blocks.map(block => {\n    const tag = name => {\n      const found = block.match(\n        new RegExp(\n          `<${name}[^>]*>([\\\\s\\\\S]*?)</${name}>`,\n          'i',\n        ),\n      );\n\n      return found\n        ? decodeEntities(found[1]).trim()\n        : '';\n    };\n\n    const title = tag('title')\n      .replace(/^Pinned:\\s*/i, '');\n\n    return {\n      origin: 'mirror_feed',\n      url: tag('link'),\n      account: tag('dc:creator'),\n      date: tag('pubDate'),\n      text: title || stripHtml(tag('description')),\n      likes: null,\n      retweets: null,\n    };\n  });\n}\n\nfunction extractFromMarkdown(markdown) {\n  const text = unescapeMarkdown(markdown);\n\n  const blocks = text\n    .split(/\\n#{2,3}\\s+\\d+\\.\\s*Post\\s*\\n/)\n    .slice(1);\n\n  return blocks.map(block => {\n    const url = block.match(\n      /URL:\\s*\\[[^\\]]*\\]\\(([^)]+)\\)/i,\n    );\n\n    const posted = block.match(\n      /Posted:\\s*(\\S+)/i,\n    );\n\n    const likes = block.match(\n      /Likes:\\s*([\\d,]+)/i,\n    );\n\n    const retweets = block.match(\n      /Retweets:\\s*([\\d,]+)/i,\n    );\n\n    const body = block\n      .split('\\n')\n      .filter(line =>\n        line.trimStart().startsWith('>'),\n      )\n      .map(line =>\n        line.replace(/^\\s*>\\s?/, ''),\n      )\n      .join('\\n');\n\n    const count = match =>\n      match\n        ? Number(match[1].replace(/,/g, ''))\n        : null;\n\n    return {\n      origin: 'scraped_page',\n      url: url ? url[1].trim() : '',\n      account: '',\n      date: posted ? posted[1] : '',\n      text: body,\n      likes: count(likes),\n      retweets: count(retweets),\n    };\n  });\n}\n\n// ---- detect, extract, normalize ----------------------------------\n\nconst raws = [];\nlet recognised = null;\n\nfor (const item of $input.all()) {\n  const json = item.json ?? {};\n\n  const markdown =\n    json?.data?.markdown ??\n    json?.markdown;\n\n  const xml =\n    typeof json.data === 'string'\n      ? json.data\n      : json.body ?? json.text ?? json.xml ?? '';\n\n  if (\n    typeof markdown === 'string' &&\n    markdown.includes('Latest Posts')\n  ) {\n    recognised = 'scraped page';\n    raws.push(\n      ...extractFromMarkdown(markdown),\n    );\n  } else if (\n    typeof xml === 'string' &&\n    xml.includes('<rss')\n  ) {\n    recognised = 'RSS feed';\n    raws.push(...extractFromRss(xml));\n  }\n}\n\nif (recognised === null) {\n  throw new Error(\n    'Normalize Post: the answer was neither an RSS feed nor a scraped profile page. ' +\n    'Fields seen: ' +\n    JSON.stringify(\n      $input.all().map(item =>\n        Object.keys(item.json ?? {}),\n      ),\n    ),\n  );\n}\n\nif (raws.length === 0) {\n  throw new Error(\n    `Normalize Post: a ${recognised} arrived but contained no posts. ` +\n    'The source answered and the shape was right, so this is a problem at the source, not here.',\n  );\n}\n\nconst posts = raws\n  .map(normalize)\n  .filter(post => post.guid !== null);\n\nconst skipped = raws.length - posts.length;\n\nif (posts.length === 0) {\n  throw new Error(\n    `Normalize Post: ${raws.length} post(s) parsed but none carried a status id in the URL. ` +\n    'Nothing can be de-duplicated, so the run stops instead of writing rows without a key.',\n  );\n}\n\nreturn posts.map((post, index) => ({\n  json: {\n    ...post,\n    postNumber: index + 1,\n    skippedWithoutId: skipped,\n  },\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        400
+      ],
+      "id": "724bd9cf-727e-453d-91f4-5903f438c1ad",
+      "name": "Parse Feed",
+      "notesInFlow": true,
+      "notes": "One cleaner for both sources - the feed and the scraped page. The output shape is decided in one place, so nothing downstream needs to know which one answered. The post id is taken out of the link, the one value both sources agree on."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000015",
+              "leftValue": "={{ $json.message }}",
+              "rightValue": "=duplicate key value",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1248,
+        560
+      ],
+      "id": "54ca89dc-3e30-44f2-97f1-d3ae5b78070a",
+      "name": "Already Collected?",
+      "notesInFlow": true,
+      "notes": "A 'duplicate key' refusal means this post was collected on an earlier run, so skip it and take the next one. The lower exit is left unconnected on purpose: a duplicate is the only refusal expected here, and anything else ends the run, which the orchestrator then reports as a missing source."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        976,
+        416
+      ],
+      "id": "725c2455-1f86-4dcf-a288-0d0fb12837ef",
+      "name": "Loop Over Posts",
+      "notes": "Handles posts one at a time so a single bad post cannot fail the run. Its 'finished' exit is reached only when every post was already collected, and leads to the no-new-posts message."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "LmLTlEuH7SYOccab",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/LmLTlEuH7SYOccab",
+          "cachedResultName": "Token Usage | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "execution_id": "={{ $execution.id }}",
+            "Workflow_name": "={{ $workflow.name }}",
+            "workflow_id": "={{ $workflow.id }}",
+            "run_id": "={{ $('When Executed by Another Workflow').item.json.run_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "Workflow_name",
+              "displayName": "Workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2512,
+        384
+      ],
+      "id": "23bf997c-94f1-4345-995c-272baa8a0f51",
+      "name": "Call 'Token Usage | Dev'",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Reports the model tokens this run used, so the cost is a number you can query. Delivered separately, not part of this package.\n\nAFTER IMPORT: re-select the workflow, or set On Error to Continue."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ZKTxQ2JOrSpfM6pT",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/ZKTxQ2JOrSpfM6pT",
+          "cachedResultName": "⭕️ Errors Cloud | Dev"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "error_message": "={{ $json.raw_error?.message ?? $json.raw_error }}",
+            "execution_id": "={{ $json.worker_execution_id }}",
+            "failed_at": "={{ $json.created_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_at",
+              "displayName": "failed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2512,
+        928
+      ],
+      "id": "8039a85c-d69e-450a-b591-d601f90a4979",
+      "name": "Call '⭕️ Errors Cloud | Dev'",
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Classifies the failure and writes it to the error log. Delivered separately, not part of this package.\n\nAFTER IMPORT: re-select the workflow, or set On Error to Continue."
+    },
+    {
+      "parameters": {
+        "content": "## X\n\nReads the account feed once a morning, takes the newest post nobody\nhas seen yet, and writes a short summary for the digest.\n\n**Two sources, one is a spare.** If the feed does not answer, the\nprofile page is read directly instead. Either way the rest of this\nworkflow gets identical data.\n\n**It remembers what it already sent.** Every post is stored by its own\nid. The database refuses a duplicate, and that refusal is how an old\npost is recognised - normal, not a fault.\n\nBuilt the same way as the Reddit and releases collectors.",
+        "height": 402,
+        "width": 620,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        720
+      ],
+      "id": "5911063a-3603-4d52-8d6e-8a5df5526229",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "```\n01 Orchestrator   \n02 n8n Releases   |  collect and summarise, one source each\n03 Worker X       |  <- you are here\n04 Worker Reddit  |\n05 Aggregator     builds the message and sends it\n\n```\n\n## SETUP - this workflow\n\n1. **Models.** Connect your OpenAI credential to `OpenAI Chat Model`\nand your DeepSeek credential to `DeepSeek Chat Model`.\n\n2. **Backup source.** `Scrape X Profile (Fallback)` calls a paid\nscraping service. Set your API key on that node. Without it the spare\nsource is unavailable - the main feed still works.\n\n3. **Two workflows at the end.** `Token Usage` and `Errors Cloud` are\ndelivered separately. Re-select your own or set On Error to Continue.\n\nGeneral setup for all five workflows is in `01 Orchestrator`.",
+        "height": 498,
+        "width": 592,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        192
+      ],
+      "id": "da6ff131-7bf9-444c-ba48-b48698c84453",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## When something goes wrong\n\nA morning with nothing new and a morning where the source was\nunreachable look different in the message.\n\n**Nothing new** -> the digest says so in one line.\n\n**Source failed** -> a warning row goes to the digest, and the failure\nis written to the error log with the exact step that broke.\n\nThe other two sources are unaffected either way.",
+        "height": 352,
+        "width": 540,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        16,
+        768
+      ],
+      "id": "36963953-3df3-45e9-8b38-70247a302cb1",
+      "name": "Sticky Note2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Primary Feed Failed?": {
+      "main": [
+        [
+          {
+            "node": "Scrape X Profile (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Load X Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Result (OK)": {
+      "main": [
+        [
+          {
+            "node": "Call 'Token Usage | Dev'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build No-New-Posts Text": {
+      "main": [
+        [
+          {
+            "node": "Write Result (OK)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Error": {
+      "main": [
+        [
+          {
+            "node": "Call '⭕️ Errors Cloud | Dev'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Post": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Post": {
+      "main": [
+        [
+          {
+            "node": "Summarize Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Collected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load X Feed": {
+      "main": [
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Primary Feed Failed?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape X Profile (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "Parse Feed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Error",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Write Result (Warning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Feed": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Collected?": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Posts": {
+      "main": [
+        [
+          {
+            "node": "Build No-New-Posts Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "912533be-214d-4909-b622-5e564d1947cf",
+  "meta": {
+    "instanceId": "ad74c1f93356eaac4178dbed72473212e04d1b674a74ec040fa6c83c57ef7de1"
+  },
+  "nodeGroups": [],
+  "id": "kPU9bDe2S9saCr3z",
+  "tags": [
+    {
+      "updatedAt": "2026-07-23T08:05:39.556Z",
+      "createdAt": "2026-07-23T08:05:39.556Z",
+      "id": "KUZKbqlITaYS5VhD",
+      "name": "digest"
+    },
+    {
+      "updatedAt": "2026-07-23T08:05:39.561Z",
+      "createdAt": "2026-07-23T08:05:39.561Z",
+      "id": "iwdKt1F8t9OkEo2r",
+      "name": "sub-workflow"
+    }
+  ]
+}
